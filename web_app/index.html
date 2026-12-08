@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>創途 StartupMap — 台灣個人創業者 AI 總顧問平台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+  <!-- ===================================================================
+       VIEW 1: 品牌首頁與登入／註冊入口 (對應流程圖 A：開始與帳號驗證)
+       =================================================================== -->
+  <div id="viewAuth" class="view-root active">
+    <div class="auth-split">
+      <!-- 左側品牌價值與權威背書 -->
+      <aside class="auth-hero">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <div class="brand-logo">
+              <span class="logo-mark">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+              </span>
+              <span>創途 StartupMap</span>
+            </div>
+            <button class="btn btn-sm" style="background:rgba(255,255,255,0.1);color:#E2E8F0;border:1px solid rgba(255,255,255,0.18);" onclick="openEngineModal()">
+              <span id="authEngineDot" class="status-dot"></span>
+              <span>AI 推論引擎設定</span>
+            </button>
+          </div>
+
+          <h1 class="hero-headline">新手先拿到創業地圖，<br/>地雷在踩到前就被提醒。</h1>
+          <p class="hero-sub">
+            專為台灣第一年小微創業者打造的 AI 總顧問導航系統。整合成本工時精算、稅籍門檻評估、食安與商標法規檢核及社群冷啟動規劃，每一條建議皆附官方出處。
+          </p>
+
+          <div class="hero-pillars">
+            <div class="pillar-item">
+              <div class="pillar-title">
+                <svg class="icon icon-sm" style="color:#34D399" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="12" y2="14"/></svg>
+                成本與工時精算
+              </div>
+              <div class="pillar-desc">計算損益兩平點、回本月數與扣除備料工時的真實時薪</div>
+            </div>
+            <div class="pillar-item">
+              <div class="pillar-title">
+                <svg class="icon icon-sm" style="color:#818CF8" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M5 6l7-3 7 3"/><path d="M4 10v11"/><path d="M20 10v11"/><path d="M8 14v3"/><path d="M12 14v3"/><path d="M16 14v3"/></svg>
+                財稅登記與補助
+              </div>
+              <div class="pillar-desc">行號與有限公司比較、營業稅起徵點監控與青創資源配對</div>
+            </div>
+            <div class="pillar-item">
+              <div class="pillar-title">
+                <svg class="icon icon-sm" style="color:#FBBF24" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                法規合規預警
+              </div>
+              <div class="pillar-desc">食品業者登錄、商品標示、商標預先檢索與消保退換貨規範</div>
+            </div>
+            <div class="pillar-item">
+              <div class="pillar-title">
+                <svg class="icon icon-sm" style="color:#F472B6" viewBox="0 0 24 24"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+                品牌冷啟動行銷
+              </div>
+              <div class="pillar-desc">開賣前 14 天社群預熱排程與高轉換率文案生成</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="gov-sources-strip">
+          <div>法規與稅務檢索串接台灣官方公開資料來源，遇到複雜個案自動轉介真人專家：</div>
+          <div class="gov-tags">
+            <span class="gov-tag">全國法規資料庫</span>
+            <span class="gov-tag">財政部稅務入口網</span>
+            <span class="gov-tag">衛福部食藥署（非登不可）</span>
+            <span class="gov-tag">經濟部智慧財產局</span>
+            <span class="gov-tag">新創圓夢網 0800 真人顧問</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右側登入與註冊面板 -->
+      <section class="auth-panel">
+        <div class="auth-card">
+          <h2 style="margin:0 0 4px;font-size:24px;font-weight:800;">歡迎使用創途 StartupMap</h2>
+          <p style="margin:0 0 20px;font-size:14px;color:var(--text-muted);">登入以存取你的創業地圖與合規進度，或免費建立新帳號。</p>
+
+          <div class="segmented" role="tablist">
+            <button id="segLogin" class="seg-btn active" onclick="switchAuthTab('login')">登入帳號</button>
+            <button id="segRegister" class="seg-btn" onclick="switchAuthTab('register')">免費註冊</button>
+          </div>
+
+          <!-- 錯誤訊息與密碼重設入口 -->
+          <div id="authAlertError" style="display:none;background:var(--crimson-soft);border:1px solid var(--crimson-border);color:var(--crimson);padding:12px 14px;border-radius:10px;font-size:13.5px;margin-bottom:16px;">
+            <div id="authAlertErrorText" style="font-weight:600;"></div>
+            <button class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="openResetModal()">重設帳號密碼</button>
+          </div>
+          <div id="authAlertSuccess" style="display:none;background:var(--emerald-soft);border:1px solid var(--emerald-border);color:var(--emerald);padding:12px 14px;border-radius:10px;font-size:13.5px;font-weight:600;margin-bottom:16px;"></div>
+
+          <!-- 登入表單 -->
+          <form id="formLogin" onsubmit="handleLoginSubmit(event)">
+            <div class="field" style="margin-bottom:14px;">
+              <label for="loginEmail">電子信箱</label>
+              <input id="loginEmail" type="email" value="owner@demo.tw" required autocomplete="email" placeholder="name@brand.tw" />
+            </div>
+            <div class="field" style="margin-bottom:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <label for="loginPassword">密碼</label>
+                <button type="button" style="background:none;border:none;color:var(--brand);font-size:12.5px;font-weight:600;cursor:pointer;padding:0;" onclick="openResetModal()">忘記密碼？</button>
+              </div>
+              <input id="loginPassword" type="password" value="123456" required autocomplete="current-password" placeholder="請輸入密碼" />
+            </div>
+            <button type="submit" id="btnLoginSubmit" class="btn btn-primary btn-block" style="margin-top:16px;min-height:44px;">
+              登入創業工作區
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </button>
+          </form>
+
+          <!-- 註冊表單 -->
+          <form id="formRegister" style="display:none;" onsubmit="handleRegisterSubmit(event)">
+            <div class="field" style="margin-bottom:12px;">
+              <label for="regName">創辦人稱呼</label>
+              <input id="regName" type="text" required placeholder="例如：林小美" />
+            </div>
+            <div class="field" style="margin-bottom:12px;">
+              <label for="regEmail">電子信箱</label>
+              <input id="regEmail" type="email" required placeholder="founder@example.com" />
+            </div>
+            <div class="field" style="margin-bottom:16px;">
+              <label for="regPassword">設定密碼（至少 4 碼）</label>
+              <input id="regPassword" type="password" required minlength="4" placeholder="請設定登入密碼" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" style="min-height:44px;">建立免費帳號</button>
+          </form>
+
+          <div class="divider-line">或使用第三方帳號</div>
+
+          <button type="button" class="btn btn-secondary btn-block" style="min-height:44px;" onclick="handleGoogleAuth(true)">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.745 12.27c0-.74-.06-1.47-.19-2.18H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.06Z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+            </svg>
+            使用 Google 帳號繼續
+          </button>
+
+          <!-- 快速體驗沙盒 -->
+          <div class="sandbox-box">
+            <div style="font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+              <svg class="icon icon-sm" style="color:var(--brand);" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              一鍵切換角色體驗
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="enterNewbieDemo()">初次創業健檢流程</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="enterReturningDemo()">營運中品牌工作區</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       VIEW 2: 首次使用創業健檢精靈 (對應流程圖 A：創業健檢問卷 ➔ 產出創業地圖)
+       =================================================================== -->
+  <div id="viewOnboarding" class="view-root">
+    <header class="ob-topbar">
+      <div class="brand-logo">
+        <span class="logo-mark">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        </span>
+        <span>創途 StartupMap</span>
+        <span class="badge badge-brand" style="margin-left:6px;">首次創業健檢</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button id="btnSkipToApp" class="btn btn-ghost btn-sm" style="display:none;" onclick="enterWorkspace('dashboard')">返回工作區</button>
+        <button class="btn btn-secondary btn-sm" onclick="openEngineModal()">
+          <span id="obEngineDot" class="status-dot"></span>
+          <span>AI 引擎</span>
+        </button>
+        <button class="btn btn-ghost btn-sm" onclick="handleLogout()">登出</button>
+      </div>
+    </header>
+
+    <div class="ob-container">
+      <div style="margin-bottom:20px;">
+        <h1 style="font-size:26px;font-weight:800;margin:0 0 6px;">建立你的第一年避雷創業地圖</h1>
+        <p style="margin:0;color:var(--text-muted);font-size:14.5px;">選擇快速產業範本或自訂你的營運條件，AI 總顧問將協同四大領域專家比對台灣法規、稅籍門檻與損益工時模型。</p>
+      </div>
+
+      <!-- 四大常見新手創業範本 -->
+      <div class="preset-grid">
+        <button type="button" class="preset-btn selected" onclick="applyIndustryPreset('dessert', this)">
+          <div class="preset-name">
+            <svg class="icon icon-sm" style="color:var(--brand);" viewBox="0 0 24 24"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v3"/><path d="M12 8v3"/><path d="M17 8v3"/></svg>
+            手作甜點網售
+          </div>
+          <div class="preset-meta">IG 接單冷藏宅配・新北市・預算 5 萬</div>
+        </button>
+        <button type="button" class="preset-btn" onclick="applyIndustryPreset('drink', this)">
+          <div class="preset-name">
+            <svg class="icon icon-sm" style="color:var(--emerald);" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/></svg>
+            特色飲品攤車
+          </div>
+          <div class="preset-meta">市集擺攤＋外送・臺北市・預算 18 萬</div>
+        </button>
+        <button type="button" class="preset-btn" onclick="applyIndustryPreset('apparel', this)">
+          <div class="preset-name">
+            <svg class="icon icon-sm" style="color:var(--amber);" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+            服飾選物電商
+          </div>
+          <div class="preset-meta">蝦皮＋社群直播・臺中市・預算 12 萬</div>
+        </button>
+        <button type="button" class="preset-btn" onclick="applyIndustryPreset('studio', this)">
+          <div class="preset-name">
+            <svg class="icon icon-sm" style="color:#EC4899;" viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg>
+            個人設計接案
+          </div>
+          <div class="preset-meta">遠端商業設計勞務・高雄市・預算 6 萬</div>
+        </button>
+      </div>
+
+      <div class="ob-layout">
+        <!-- 左側健檢表單 -->
+        <form class="card" onsubmit="handleOnboardingSubmit(event)">
+          <h2 class="card-title">1. 品牌與營運模式</h2>
+          <p class="card-desc">用於比對食藥署、國稅局、智慧財產局與縣市青創補助資格。</p>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px;">
+            <div class="field" style="grid-column:1 / -1;">
+              <label for="obBrand">預計品牌／店名</label>
+              <input id="obBrand" value="微光半熟手作甜點" required />
+            </div>
+            <div class="field">
+              <label for="obIndustry">所屬產業類別</label>
+              <input id="obIndustry" value="餐飲烘焙（手作甜點網售）" required />
+            </div>
+            <div class="field">
+              <label for="obCity">營運所在縣市</label>
+              <select id="obCity">
+                <option value="新北市" selected>新北市</option>
+                <option value="臺北市">臺北市</option>
+                <option value="桃園市">桃園市</option>
+                <option value="臺中市">臺中市</option>
+                <option value="臺南市">臺南市</option>
+                <option value="高雄市">高雄市</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="obChannel">主要販售通路與收款</label>
+              <input id="obChannel" value="IG 社群接單＋冷藏宅配" required />
+            </div>
+            <div class="field">
+              <label for="obStage">目前創業階段</label>
+              <select id="obStage">
+                <option value="籌備中（預計 1 個月內開賣）" selected>籌備中（預計 1 個月內開賣）</option>
+                <option value="構想評估期（尚未投入資金）">構想評估期（尚未投入資金）</option>
+                <option value="已小量試賣（尚未辦理登記）">已小量試賣（尚未辦理登記）</option>
+              </select>
+            </div>
+          </div>
+
+          <h2 class="card-title">2. 成本定價與投入工時</h2>
+          <p class="card-desc">納入備料與製作工時，提前避開「看似有營收、實質時薪卻低於基本工資」的陷阱。</p>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <div class="field">
+              <label for="obBudget">啟動總預算 (NT$)</label>
+              <input id="obBudget" type="number" min="1000" value="50000" oninput="updateLiveObPreview()" required />
+            </div>
+            <div class="field">
+              <label for="obFixed">每月固定成本：設備/租金雜支 (NT$)</label>
+              <input id="obFixed" type="number" min="0" value="8500" oninput="updateLiveObPreview()" required />
+            </div>
+            <div class="field">
+              <label for="obPrice">平均客單價 (NT$)</label>
+              <input id="obPrice" type="number" min="1" value="480" oninput="updateLiveObPreview()" required />
+            </div>
+            <div class="field">
+              <label for="obVarCost">每單原料＋包材變動成本 (NT$)</label>
+              <input id="obVarCost" type="number" min="0" value="175" oninput="updateLiveObPreview()" required />
+            </div>
+            <div class="field">
+              <label for="obRevenue">預估初期月營收 (NT$)</label>
+              <input id="obRevenue" type="number" min="1000" value="65000" oninput="updateLiveObPreview()" required />
+            </div>
+            <div class="field">
+              <label for="obHours">每週投入總工時（小時/週）</label>
+              <input id="obHours" type="number" min="1" max="120" value="28" oninput="updateLiveObPreview()" required />
+            </div>
+          </div>
+
+          <button type="submit" id="btnRunOb" class="btn btn-primary btn-block" style="margin-top:22px;min-height:46px;font-size:15px;">
+            <svg class="icon" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+            啟動總顧問分析，產出我的個人創業地圖
+          </button>
+        </form>
+
+        <!-- 右側即時財務預覽與分析報告輸出 -->
+        <div>
+          <div class="card" style="background:var(--bg-dark);color:#FFFFFF;border:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <span style="font-size:13px;font-weight:700;color:#A5B4FC;">即時財務與工時試算預覽</span>
+              <span id="liveWageBadge" class="badge badge-emerald">時薪健康</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;">
+              <div>
+                <div style="font-size:12px;color:#94A3B8;">預估毛利率</div>
+                <div id="liveMargin" class="num" style="font-size:22px;font-weight:700;margin-top:2px;">63.5%</div>
+              </div>
+              <div>
+                <div style="font-size:12px;color:#94A3B8;">月損益兩平量</div>
+                <div id="liveBep" class="num" style="font-size:22px;font-weight:700;margin-top:2px;">28 件</div>
+              </div>
+              <div>
+                <div style="font-size:12px;color:#94A3B8;">真實時薪</div>
+                <div id="liveWage" class="num" style="font-size:22px;font-weight:700;margin-top:2px;color:#34D399;">NT$271</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="obReportPanel" class="card">
+            <h3 style="margin:0 0 8px;font-size:16px;">AI 總顧問與四大專家待命中</h3>
+            <p style="margin:0 0 14px;font-size:13.5px;color:var(--text-muted);">
+              點擊左側「啟動總顧問分析」後，系統將同步調度<strong>成本試算、財稅登記、法規合規、品牌行銷</strong>四位專家，產出附帶官方出處與辦理期限的完整創業地圖。
+            </p>
+            <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--text-secondary);">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <svg class="icon icon-sm" style="color:var(--emerald);" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                自動掃描該產業開賣前強制登錄與商品標示紅線
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <svg class="icon icon-sm" style="color:var(--emerald);" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                判定 10 萬／20 萬營業稅起徵點與發票義務
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <svg class="icon icon-sm" style="color:var(--emerald);" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                配對所在縣市青年創業補助與新創圓夢網免費真人顧問
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       VIEW 3: 正式 SAAS 創業管理工作區 (對應流程圖 B 儀表板 & 圖 C 待辦提醒)
+       =================================================================== -->
+  <div id="viewWorkspace" class="view-root">
+    <div class="app-shell">
+
+      <!-- 左側導覽欄 -->
+      <aside class="sidebar">
+        <div>
+          <div class="brand-logo" style="padding:0 6px;">
+            <span class="logo-mark">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            </span>
+            <span>創途 StartupMap</span>
+          </div>
+
+          <div class="workspace-card">
+            <div id="sbBrandName" class="ws-brand">微光半熟手作甜點</div>
+            <div id="sbBrandMeta" class="ws-meta">新北市・餐飲烘焙</div>
+            <div style="margin-top:10px;">
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;margin-bottom:4px;">
+                <span>首年合規地圖進度</span>
+                <span id="sbProgPct" class="num">20%</span>
+              </div>
+              <div class="prog-track" style="height:6px;"><div id="sbProgFill" class="prog-fill" style="width:20%;"></div></div>
+            </div>
+          </div>
+
+          <nav class="nav-list" aria-label="主要功能選單">
+            <button id="navBtnDashboard" class="nav-item active" onclick="switchWorkspacePage('dashboard')">
+              <span class="nav-item-left">
+                <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+                <span>創業總覽儀表板</span>
+              </span>
+            </button>
+
+            <button id="navBtnAdvisor" class="nav-item" onclick="switchWorkspacePage('advisor')">
+              <span class="nav-item-left">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>AI 總顧問諮詢室</span>
+              </span>
+              <span class="badge badge-brand" style="font-size:10.5px;padding:1px 7px;">4 專家</span>
+            </button>
+
+            <button id="navBtnTodos" class="nav-item" onclick="switchWorkspacePage('todos')">
+              <span class="nav-item-left">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                <span>行動清單與核銷</span>
+              </span>
+              <span id="sbUrgentCount" class="nav-count">3</span>
+            </button>
+
+            <button class="nav-item" onclick="reopenHealthCheck()">
+              <span class="nav-item-left">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <span>重新執行創業健檢</span>
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="sidebar-footer">
+          <button class="engine-status-btn" onclick="openEngineModal()" title="切換 Gemini Cloud 或 AMD AUP ROCm GPU">
+            <span style="display:flex;align-items:center;gap:7px;overflow:hidden;">
+              <span id="sbEngineDot" class="status-dot"></span>
+              <span id="sbEngineLabel" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">AI 引擎載入中</span>
+            </span>
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+
+          <div class="user-row">
+            <div style="display:flex;align-items:center;gap:9px;overflow:hidden;">
+              <span id="sbAvatar" class="avatar">陳</span>
+              <div style="overflow:hidden;">
+                <div id="sbUserName" style="font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">陳宇哲</div>
+                <div id="sbUserEmail" style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">owner@demo.tw</div>
+              </div>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="handleLogout()" title="登出帳號" aria-label="登出帳號">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右側主工作區 -->
+      <main class="workspace-main">
+
+        <!-- ==================== PAGE 1: 創業總覽儀表板 ==================== -->
+        <section id="pageDashboard" class="ws-page active">
+          <div class="page-header">
+            <div>
+              <h1 id="dashWelcomeTitle" class="page-title">早安，微光半熟手作甜點</h1>
+              <p id="dashWelcomeSub" class="page-subtitle">總顧問已持續同步法規期限與財務損益指標，協助你在開賣前避開所有潛在風險。</p>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button class="btn btn-secondary" onclick="switchWorkspacePage('todos')">
+                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                查看近期必辦提醒
+              </button>
+              <button class="btn btn-primary" onclick="switchWorkspacePage('advisor')">
+                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                向 AI 總顧問提問
+              </button>
+            </div>
+          </div>
+
+          <!-- 總顧問動態導航橫幅 + 地圖進度 -->
+          <div class="card" style="border-left:4px solid var(--brand);">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;">
+              <div style="display:flex;align-items:center;gap:8px;font-weight:700;color:var(--brand);">
+                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                <span>總顧問即時導航建議</span>
+              </div>
+              <span id="dashTaxBadge" class="badge badge-emerald">稅籍狀態載入中</span>
+            </div>
+            <p id="dashAdvisorTip" style="margin:0 0 16px;font-size:14.5px;color:var(--text-primary);white-space:pre-line;"></p>
+            <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:6px;">
+              <span>第一年創業地圖完成度</span>
+              <span id="dashProgLabel" class="num">0 / 0 項 (0%)</span>
+            </div>
+            <div class="prog-track"><div id="dashProgBar" class="prog-fill" style="width:0%;"></div></div>
+          </div>
+
+          <!-- 4 大核心財務與工時 KPI -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">
+                <span>每月損益兩平點</span>
+                <svg class="icon icon-sm" style="color:var(--brand);" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              </div>
+              <div id="kpiBep" class="kpi-value">--</div>
+              <div id="kpiBepSub" class="kpi-foot">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">
+                <span>真實時薪（含備料工時）</span>
+                <svg class="icon icon-sm" style="color:var(--emerald);" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+              <div id="kpiWage" class="kpi-value">--</div>
+              <div id="kpiWageSub" class="kpi-foot">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">
+                <span>啟動資金回本期</span>
+                <svg class="icon icon-sm" style="color:var(--amber);" viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+              </div>
+              <div id="kpiPayback" class="kpi-value">--</div>
+              <div id="kpiPaybackSub" class="kpi-foot">--</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">
+                <span>7 天內到期必辦</span>
+                <svg class="icon icon-sm" style="color:var(--crimson);" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </div>
+              <div id="kpiUrgent" class="kpi-value">--</div>
+              <div class="kpi-foot">期限前自動觸發 LINE / Email 提醒</div>
+            </div>
+          </div>
+
+          <div class="dash-cols">
+            <!-- 左欄：7天內到期急件 + 互動式定價與工時敏感度模擬器 -->
+            <div>
+              <div class="card">
+                <div class="card-title">
+                  <span>近期優先合規與開賣行動</span>
+                  <button class="btn btn-ghost btn-sm" onclick="switchWorkspacePage('todos')">管理全部待辦 →</button>
+                </div>
+                <p class="card-desc">開賣前與報稅期限前主動提醒，避免因不熟悉法規而遭裁罰。</p>
+                <div id="dashUrgentList"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>定價與工時敏感度即時模擬器</span>
+                  <span class="badge badge-slate">成本試算 Agent</span>
+                </div>
+                <p class="card-desc">拖動滑桿測試調整客單價或每週工時，即時觀察損益兩平銷量與真實時薪變化。</p>
+
+                <div style="display:flex;flex-direction:column;gap:14px;">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:4px;">
+                      <span>模擬客單價</span>
+                      <span id="simPriceVal" class="num">NT$480</span>
+                    </div>
+                    <input id="simPriceRange" type="range" min="80" max="2500" step="10" value="480" style="width:100%;" oninput="runWhatIfSim()" />
+                  </div>
+                  <div>
+                    <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:4px;">
+                      <span>模擬每週投入工時</span>
+                      <span id="simHoursVal" class="num">28 小時/週</span>
+                    </div>
+                    <input id="simHoursRange" type="range" min="5" max="80" step="1" value="28" style="width:100%;" oninput="runWhatIfSim()" />
+                  </div>
+                </div>
+
+                <div id="simResultBar" style="margin-top:16px;padding:12px 14px;background:var(--bg-canvas);border:1px solid var(--border);border-radius:10px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:13px;">
+                  <span>模擬毛利率：<strong id="simOutMargin" class="num">--</strong></span>
+                  <span>月損益兩平：<strong id="simOutBep" class="num">--</strong></span>
+                  <span>模擬真實時薪：<strong id="simOutWage" class="num">--</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右欄：政府青創補助與免費真人顧問配對 -->
+            <div class="card">
+              <div class="card-title">
+                <span>已配對政府青創資源與免費顧問</span>
+                <span class="badge badge-emerald">官方資源</span>
+              </div>
+              <p class="card-desc">依你所在的縣市與創業階段篩選之啟動金貸款、地方補助與免費一對一真人顧問窗口。</p>
+              <div id="dashSubsidyList" style="display:flex;flex-direction:column;gap:10px;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 2: AI 總顧問諮詢室 (對應圖 B) ==================== -->
+        <section id="pageAdvisor" class="ws-page">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">AI 總顧問諮詢室</h1>
+              <p class="page-subtitle">輸入問題或上傳單據／合約照片，總顧問將自動路由至對應領域專家並檢索官方法條出處；遇個案爭議自動準備真人專家諮詢清單。</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="clearChatHistory()">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              清除對話紀錄
+            </button>
+          </div>
+
+          <!-- 四大專業子 Agent 協作狀態列 -->
+          <div class="experts-strip" aria-label="四大專業子代理人狀態">
+            <div id="expCard_cost" class="expert-pill-card">
+              <div class="expert-icon-box">
+                <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="12" y2="14"/></svg>
+              </div>
+              <div>
+                <div style="font-weight:700;font-size:13.5px;">成本試算</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">損益兩平・回本期</div>
+              </div>
+            </div>
+            <div id="expCard_tax" class="expert-pill-card">
+              <div class="expert-icon-box">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M3 10h18"/><path d="M5 6l7-3 7 3"/><path d="M4 10v11"/><path d="M20 10v11"/><path d="M8 14v3"/><path d="M12 14v3"/><path d="M16 14v3"/></svg>
+              </div>
+              <div>
+                <div style="font-weight:700;font-size:13.5px;">財稅登記</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">行號或公司・稅籍</div>
+              </div>
+            </div>
+            <div id="expCard_legal" class="expert-pill-card">
+              <div class="expert-icon-box">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              </div>
+              <div>
+                <div style="font-weight:700;font-size:13.5px;">法規合規</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">食安登錄・商標</div>
+              </div>
+            </div>
+            <div id="expCard_marketing" class="expert-pill-card">
+              <div class="expert-icon-box">
+                <svg class="icon" viewBox="0 0 24 24"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+              </div>
+              <div>
+                <div style="font-weight:700;font-size:13.5px;">品牌行銷</div>
+                <div style="font-size:11.5px;color:var(--text-muted);">社群排程・文案</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 對話主框架 -->
+          <div class="chat-frame">
+            <div id="chatStream" class="chat-stream"></div>
+
+            <div class="chat-composer">
+              <div class="prompt-starters">
+                <button type="button" class="starter-chip" onclick="usePromptStarter('以我目前的定價與成本結構，每月要賣幾件才損益兩平？多久能夠回本？')">計算損益兩平與回本期</button>
+                <button type="button" class="starter-chip" onclick="usePromptStarter('初期在 IG 用私訊匯款接單，月營收多少要辦稅籍登記與開發票？該設行號還是有限公司？')">稅籍門檻與行號 vs 公司</button>
+                <button type="button" class="starter-chip" onclick="usePromptStarter('在家做甜點網路販售需要辦食品業者登錄嗎？冷藏食品適用消保法七天鑑賞期嗎？')">自家烘焙食安登錄與消保法</button>
+                <button type="button" class="starter-chip" onclick="usePromptStarter('開賣前 14 天還沒有粉絲，請幫我規劃社群冷啟動排程並寫一篇預熱貼文文案。')">開賣前 14 天社群預熱文案</button>
+                <button type="button" class="starter-chip" onclick="usePromptStarter('朋友想出資跟我合夥一起經營，合夥契約、股權分紅與退場條款該怎麼簽才安全？')">合夥出資協議（真人專家轉介）</button>
+              </div>
+
+              <!-- 單據照片預覽列 -->
+              <div id="chatPhotoPreviewBar" style="display:none;align-items:center;gap:10px;padding:8px 12px;margin-bottom:10px;background:var(--bg-subtle);border-radius:8px;">
+                <img id="chatPhotoImg" alt="上傳單據預覽" style="height:48px;border-radius:6px;border:1px solid var(--border);" />
+                <div style="flex:1;font-size:12.5px;">
+                  <div id="chatPhotoName" style="font-weight:700;"></div>
+                  <div style="color:var(--text-muted);">將連同問題送交財稅與法規專家辨識檢核</div>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="clearChatPhoto()">移除</button>
+              </div>
+
+              <form onsubmit="handleChatSubmit(event)" style="display:flex;gap:10px;align-items:flex-end;">
+                <input id="chatFileInput" type="file" accept="image/*" style="display:none;" onchange="handleChatPhotoSelect(this)" />
+                <button type="button" class="btn btn-secondary" onclick="document.getElementById('chatFileInput').click()" title="上傳收據、發票或合約照片">
+                  <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  <span>上傳單據照片</span>
+                </button>
+                <div class="field" style="flex:1;">
+                  <textarea id="chatInput" rows="2" placeholder="輸入你的創業問題，或上傳進貨單據／租約照片（按 Enter 送出，Shift+Enter 換行）..." onkeydown="handleChatKeydown(event)"></textarea>
+                </div>
+                <button type="submit" id="btnSendChat" class="btn btn-primary" style="min-height:46px;padding:0 20px;">
+                  <span>送出諮詢</span>
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 3: 行動清單與合規核銷 (對應圖 C) ==================== -->
+        <section id="pageTodos" class="ws-page">
+          <div class="page-header">
+            <div>
+              <h1 class="page-title">行動清單與合規憑證核銷</h1>
+              <p class="page-subtitle">每項行動皆綁定主管機關與法定辦理期限；期限前 7 天自動發送 LINE / Email 推播，未完成可順延 3 天持續追蹤。</p>
+            </div>
+            <button class="btn btn-primary" onclick="openAddTodoModal()">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              新增自訂待辦
+            </button>
+          </div>
+
+          <!-- 100% 完成時解鎖：第一年站穩腳步認證橫幅 -->
+          <div id="yearOneCertBanner" class="cert-banner" style="display:none;">
+            <div style="display:flex;align-items:center;gap:16px;">
+              <div style="width:56px;height:56px;border-radius:14px;background:rgba(255,255,255,0.16);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                <svg class="icon icon-lg" style="width:30px;height:30px;" viewBox="0 0 24 24"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#A7F3D0;">FIRST-YEAR MILESTONE ACHIEVED</div>
+                <h2 style="margin:2px 0 4px;font-size:21px;font-weight:800;">第一年站穩腳步 — 開業合規與財務整備全數完成！</h2>
+                <p style="margin:0;font-size:13.5px;color:#ECFDF5;">所有必辦法規登錄、商標檢索、稅籍帳冊與社群預熱均已核銷歸檔，你可以安心專注於產品與顧客成長。</p>
+              </div>
+            </div>
+            <button class="btn btn-secondary" onclick="window.print()">匯出／列印整備報告</button>
+          </div>
+
+          <!-- 總顧問動態下一步導航卡 -->
+          <div class="card" style="background:var(--brand-soft);border-color:var(--brand-border);">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:700;color:var(--brand);margin-bottom:4px;">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+              <span>創業地圖動態更新・總顧問下一步指引</span>
+            </div>
+            <div id="todosAdvisorNextTip" style="font-size:14px;color:#1E1B4B;"></div>
+          </div>
+
+          <!-- 分類篩選列 -->
+          <div class="filter-bar" role="tablist">
+            <button class="filter-pill active" onclick="setTodoFilter('all', this)">全部事項</button>
+            <button class="filter-pill" onclick="setTodoFilter('urgent', this)">7 天內急件</button>
+            <button class="filter-pill" onclick="setTodoFilter('法規合規', this)">法規合規</button>
+            <button class="filter-pill" onclick="setTodoFilter('財稅登記', this)">財稅登記</button>
+            <button class="filter-pill" onclick="setTodoFilter('other', this)">成本／行銷／專家轉介</button>
+            <button class="filter-pill" onclick="setTodoFilter('done', this)">已核銷完成</button>
+          </div>
+
+          <div class="dash-cols">
+            <!-- 左側待辦卡片列表 -->
+            <div id="todosListWrapper"></div>
+
+            <!-- 右側擬真 LINE / Email 推播通知中心 -->
+            <div class="card">
+              <div class="card-title">
+                <span>LINE ／ Email 自動推播中心</span>
+                <span class="badge badge-emerald">期限前 7 天觸發</span>
+              </div>
+              <p class="card-desc">點擊左側任一待辦的「發送 LINE 提醒」或「發送 Email 提醒」，即可即時預覽創業者收到的主動通知與追蹤紀錄。</p>
+
+              <div class="phone-preview">
+                <div class="phone-screen">
+                  <div class="phone-header">
+                    <span>創途 StartupMap 官方通知</span>
+                    <span style="font-size:11px;color:#94A3B8;">即時連線</span>
+                  </div>
+                  <div id="pushPhoneBody" class="phone-body"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: 重設密碼 ==================== -->
+  <div id="modalReset" class="modal-overlay">
+    <div class="modal-panel">
+      <h2 style="margin:0 0 6px;font-size:19px;">重設帳號密碼</h2>
+      <p style="margin:0 0 16px;font-size:13.5px;color:var(--text-muted);">請輸入你的註冊電子信箱並設定新密碼，完成後即可直接登入。</p>
+      <div class="field" style="margin-bottom:12px;">
+        <label for="rstEmailInput">註冊電子信箱</label>
+        <input id="rstEmailInput" type="email" value="owner@demo.tw" />
+      </div>
+      <div class="field" style="margin-bottom:18px;">
+        <label for="rstPwdInput">新密碼（至少 4 碼）</label>
+        <input id="rstPwdInput" type="password" placeholder="請輸入新密碼" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button class="btn btn-secondary" onclick="closeModal('modalReset')">取消</button>
+        <button class="btn btn-primary" onclick="submitPasswordReset()">確認更新密碼</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: 新增自訂待辦 ==================== -->
+  <div id="modalAddTodo" class="modal-overlay">
+    <div class="modal-panel">
+      <h2 style="margin:0 0 6px;font-size:19px;">新增創業待辦事項</h2>
+      <p style="margin:0 0 16px;font-size:13.5px;color:var(--text-muted);">新增後系統將自動納入創業地圖進度，並於期限前 7 天啟動推播提醒。</p>
+      <div class="field" style="margin-bottom:12px;">
+        <label for="customTodoTitle">待辦事項名稱</label>
+        <input id="customTodoTitle" placeholder="例如：向產險公司投保產品責任險" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+        <div class="field">
+          <label for="customTodoCategory">領域分類</label>
+          <select id="customTodoCategory">
+            <option value="法規合規">法規合規</option>
+            <option value="財稅登記">財稅登記</option>
+            <option value="成本試算">成本試算</option>
+            <option value="品牌行銷">品牌行銷</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="customTodoDays">預計幾天內完成</label>
+          <input id="customTodoDays" type="number" min="1" value="7" />
+        </div>
+      </div>
+      <div class="field" style="margin-bottom:18px;">
+        <label for="customTodoAgency">對應機關或備註</label>
+        <input id="customTodoAgency" placeholder="例如：產物保險公司／食安法第13條" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button class="btn btn-secondary" onclick="closeModal('modalAddTodo')">取消</button>
+        <button class="btn btn-primary" onclick="submitCustomTodo()">加入行動清單</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: AI 推論引擎設定 (Gemini / AMD AUP GPU) ==================== -->
+  <div id="modalEngine" class="modal-overlay">
+    <div class="modal-panel">
+      <h2 style="margin:0 0 6px;font-size:19px;">AI 模型推論引擎設定</h2>
+      <p style="margin:0 0 16px;font-size:13.5px;color:var(--text-muted);">
+        支援雲端與本地 GPU 雙引擎無縫切換：本機開發或雲端備援可使用 <strong>Google Gemini API</strong>；部署至 <strong>AMD AUP Learning Cloud</strong> 時可切換至 ROCm 本地開源大模型。
+      </p>
+      <div class="field" style="margin-bottom:14px;">
+        <label for="engProviderSelect">選擇推論提供者</label>
+        <select id="engProviderSelect" onchange="toggleEngineInputs()">
+          <option value="gemini">Google Gemini API（支援文字推論與單據影像辨識）</option>
+          <option value="aup_ollama">AMD AUP Learning Cloud — Ollama ROCm GPU (R9700 / 8060S)</option>
+          <option value="aup_vllm">AMD AUP Learning Cloud — vLLM ROCm GPU</option>
+        </select>
+      </div>
+
+      <div id="engGeminiGroup" class="field" style="margin-bottom:16px;">
+        <label for="engGeminiKey">Google AI Studio API Key</label>
+        <input id="engGeminiKey" type="password" placeholder="貼上 AIzaSy... 金鑰（安全儲存於本機 .env）" />
+      </div>
+
+      <div id="engAupGroup" style="display:none;">
+        <div class="field" style="margin-bottom:12px;">
+          <label for="engAupUrl">AMD AUP 推論服務端點 (OpenAI-Compatible URL)</label>
+          <input id="engAupUrl" value="http://localhost:11434/v1" />
+        </div>
+        <div class="field" style="margin-bottom:16px;">
+          <label for="engAupModel">部署模型名稱</label>
+          <input id="engAupModel" value="qwen2.5:7b" />
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button class="btn btn-secondary" onclick="closeModal('modalEngine')">關閉</button>
+        <button class="btn btn-primary" onclick="saveEngineConfig()">儲存並套用引擎</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知容器 -->
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

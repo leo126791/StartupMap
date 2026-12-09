@@ -153,9 +153,9 @@ class StateStore:
                     "url": "https://startup.sme.gov.tw/",
                 },
                 {
-                    "name": "青年創業及啟動金貸款（100萬以下簡便申請）",
+                    "name": "青年創業貸款（150 萬以下可用申請表申請）",
                     "agency": "經濟部中小及新創企業署",
-                    "benefit": "18-45歲修畢20小時免費線上創業課並完成登記，100萬以下得以申請書取代計畫書、享利息補貼",
+                    "benefit": "18-45歲修畢20小時免費線上創業課並完成登記，150 萬以下得以申請表取代計畫書",
                     "url": "https://startup.sme.gov.tw/home/modules/funding/",
                 },
                 {
@@ -182,7 +182,7 @@ class StateStore:
                     "todos": [],
                     "chat_history": [],
                     "push_logs": [],
-                    "latest_advisor_tip": "歡迎加入創途 StartupMap！請先完成 2 分鐘創業健檢，總顧問將為你建立專屬避雷創業地圖。",
+                    "latest_advisor_tip": "歡迎加入創途 Startup Compass！請先完成 2 分鐘創業健檢，總顧問將為你建立專屬避雷創業地圖。",
                 },
                 "owner@demo.tw": {
                     "email": "owner@demo.tw",
@@ -373,6 +373,7 @@ class StateStore:
             "chat_history": user.get("chat_history", []),
             "push_logs": user.get("push_logs", []),
             "latest_advisor_tip": user.get("latest_advisor_tip", ""),
+            "welcome": user.get("welcome"),
             "progress": {
                 "total": total,
                 "completed": done,
@@ -412,6 +413,16 @@ class StateStore:
         self.save()
         return self._public_user(user)
 
+    def save_welcome(self, answers: Dict[str, Any]) -> Dict[str, Any]:
+        """儲存新用戶引導問卷的答案；有填稱呼就更新顯示名稱"""
+        user = self.get_current_user_record()
+        user["welcome"] = answers
+        nickname = str(answers.get("nickname") or "").strip()
+        if nickname:
+            user["name"] = nickname[:20]
+        self.save()
+        return self._public_user(user)
+
     def append_chat_turn(
         self,
         user_question: str,
@@ -438,6 +449,8 @@ class StateStore:
                 "role": "assistant",
                 "timestamp": now_str,
                 "routed_agents": assistant_payload.get("routed_agents", []),
+                "advisor": assistant_payload.get("advisor", "supervisor"),
+                "suggested_advisors": assistant_payload.get("suggested_advisors", []),
                 "sub_results": assistant_payload.get("sub_results", []),
                 "content": assistant_payload.get("integrated_answer", ""),
                 "citations": assistant_payload.get("citations", []),
@@ -446,6 +459,14 @@ class StateStore:
                 "auto_added_referral_todo": assistant_payload.get("auto_added_referral_todo", False),
             }
         )
+        self.save()
+        return self._public_user(user)
+
+    def set_held_docs(self, held_docs: List[str]) -> Dict[str, Any]:
+        user = self.get_current_user_record()
+        profile = user.get("profile") or {}
+        profile["held_docs"] = list(held_docs)
+        user["profile"] = profile
         self.save()
         return self._public_user(user)
 
@@ -489,6 +510,16 @@ class StateStore:
         self.save()
         return self._public_user(user)
 
+    def set_todo_step(self, todo_id: str, step: int) -> Dict[str, Any]:
+        """記住這件待辦做到哪一步：0 還沒開始、1 辦理中、2 第一步已完成"""
+        user = self.get_current_user_record()
+        for item in user["todos"]:
+            if item["id"] == todo_id:
+                item["step"] = max(0, min(2, int(step)))
+                self.save()
+                return self._public_user(user)
+        raise KeyError("找不到該筆待辦事項")
+
     def postpone_todo_3_days(self, todo_id: str) -> Dict[str, Any]:
         user = self.get_current_user_record()
         for item in user["todos"]:
@@ -503,7 +534,7 @@ class StateStore:
                 item["postponed_count"] = item.get("postponed_count", 0) + 1
                 user["latest_advisor_tip"] = (
                     f"已將「{item['title']}」期限順延 3 天至 {item['due_date']}（累計順延 {item['postponed_count']} 次）。"
-                    "系統將於新期限前 7 天持續透過 LINE / Email 推播提醒，確保你在開賣前完成申辦。"
+                    "記得在新期限前辦好。"
                 )
                 self.save()
                 return self._public_user(user)

@@ -1,68 +1,63 @@
-/* 創途 StartupMap — 前端應用核心 (對應流程圖 A / B / C 商業級完整互動體驗) */
+/* 創途 Startup Compass — 前端應用核心 (對應流程圖 A / B / C 商業級完整互動體驗) */
 
 let appEngine = null;
 let currentUser = null;
-let activeTodoFilter = 'all';
 let chatImageBase64 = null;
 let chatImageMime = null;
 let chatImageName = '';
-const todoAiReviews = {};
-
-function getTodoNotePlaceholder(title) {
-  const t = title || '';
-  if (/合約|報價單|著作權|契約/.test(t)) return '選填：輸入範本版本或備註（上傳圖片／PDF 可先請 AI 審閱條款）';
-  if (/食品業者登錄|非登不可/.test(t)) return '輸入食品業者登錄字號（如 F-123456789-00000-0）';
-  if (/責任險|保險|保單/.test(t)) return '輸入保單編號或保險有效期間';
-  if (/標示|過敏原/.test(t)) return '選填：輸入包材版本或上傳標示樣張供 AI 檢核';
-  if (/稅籍|營業登記|統編/.test(t)) return '輸入統一編號或國稅局核准文號';
-  return '輸入核准字號、收據編號或備註（選填）';
-}
 
 const INDUSTRY_PRESETS = {
-  truck: {
-    brand: '山霧茶研行動吧',
-    industry: '餐飲（實體餐車與街邊餐車）',
-    venue: '移動餐車／路邊流動攤',
-    city: '臺北市',
-    channel: '週末市集展攤＋外送平台',
-    stage: '籌備中（預計 1 個月內開賣）',
-    budget: 180000, fixed: 22000, price: 75, varCost: 24, revenue: 115000, hours: 42,
-  },
-  freelance: {
-    brand: '澄境品牌視覺設計室',
-    industry: '個人接案與技能服務（專業勞務）',
-    venue: '居家工作室／無內用備料',
-    city: '高雄市',
-    channel: '作品集網站＋企業專案合約',
-    stage: '籌備中（預計 1 個月內開賣）',
-    budget: 60000, fixed: 6500, price: 18000, varCost: 1500, revenue: 72000, hours: 35,
-  },
-  brand: {
-    brand: '日常選物 DailySelect',
-    industry: '品牌電商與代購貿易（網拍零售）',
-    venue: '居家工作室／無內用備料',
-    city: '臺中市',
-    channel: '蝦皮賣場＋IG 直播匯款',
-    stage: '已小量試賣（尚未辦理登記）',
-    budget: 120000, fixed: 14000, price: 890, varCost: 460, revenue: 135000, hours: 32,
-  },
-  tech: {
-    brand: '拾光雲端科技',
-    industry: '科技新創（軟體服務・合夥團隊）',
-    venue: '居家工作室／無內用備料',
-    city: '臺北市',
-    channel: '官網訂閱方案＋企業直銷',
-    stage: '構想評估期（尚未投入資金）',
-    budget: 300000, fixed: 45000, price: 3600, varCost: 400, revenue: 160000, hours: 50,
-  },
-  ig: {
+  dessert: {
     brand: '微光半熟手作甜點',
-    industry: '餐飲烘焙（IG／網拍小本創業・手作甜點）',
-    venue: '居家工作室／無內用備料',
+    industry: '餐飲烘焙（手作甜點網售）',
     city: '新北市',
     channel: 'IG 社群接單＋冷藏宅配',
     stage: '籌備中（預計 1 個月內開賣）',
-    budget: 50000, fixed: 8500, price: 480, varCost: 175, revenue: 65000, hours: 28,
+    budget: 50000,
+    fixed: 8500,
+    price: 480,
+    varCost: 175,
+    revenue: 65000,
+    hours: 28,
+  },
+  drink: {
+    brand: '山霧茶研行動吧',
+    industry: '餐飲飲品（特色手搖攤車）',
+    city: '臺北市',
+    channel: '週末市集展攤＋外送平台',
+    stage: '籌備中（預計 1 個月內開賣）',
+    budget: 180000,
+    fixed: 22000,
+    price: 75,
+    varCost: 24,
+    revenue: 115000,
+    hours: 42,
+  },
+  apparel: {
+    brand: '日常選物 DailySelect',
+    industry: '服飾選物電商（網拍零售）',
+    city: '臺中市',
+    channel: '蝦皮賣場＋IG 直播匯款',
+    stage: '已小量試賣（尚未辦理登記）',
+    budget: 120000,
+    fixed: 14000,
+    price: 890,
+    varCost: 460,
+    revenue: 135000,
+    hours: 32,
+  },
+  studio: {
+    brand: '澄境品牌視覺設計室',
+    industry: '個人設計接案工作室（專業勞務）',
+    city: '高雄市',
+    channel: '作品集網站＋企業專案合約',
+    stage: '籌備中（預計 1 個月內開賣）',
+    budget: 60000,
+    fixed: 6500,
+    price: 18000,
+    varCost: 1500,
+    revenue: 72000,
+    hours: 35,
   },
 };
 
@@ -102,16 +97,14 @@ function showToast(message) {
 function showRootView(viewId) {
   document.querySelectorAll('.view-root').forEach(v => v.classList.remove('active'));
   document.getElementById(viewId).classList.add('active');
-  if (viewId === 'viewOnboarding' && typeof wizardStart === 'function') wizardStart();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 // ==================== 系統初始化 ====================
 async function bootApp() {
   updateLiveObPreview();
-  refreshDocChecklist([]);
   try {
-    const res = await fetch('/api/v1/status');
+    const res = await fetch('api/v1/status');
     const data = await res.json();
     appEngine = data.engine;
     syncEngineDots(appEngine);
@@ -138,14 +131,25 @@ function syncEngineDots(eng) {
 }
 
 // ==================== VIEW 1: 登入／註冊／密碼重設 ====================
+function showEmailAuth(tab) {
+  document.getElementById('emailAuth').style.display = 'block';
+  document.getElementById('btnShowEmail').style.display = 'none';
+  switchAuthTab(tab || 'login');
+}
+
 function switchAuthTab(tab) {
   document.getElementById('authAlertError').style.display = 'none';
   document.getElementById('authAlertSuccess').style.display = 'none';
   const isLogin = tab === 'login';
-  document.getElementById('segLogin').classList.toggle('active', isLogin);
-  document.getElementById('segRegister').classList.toggle('active', !isLogin);
   document.getElementById('formLogin').style.display = isLogin ? 'block' : 'none';
   document.getElementById('formRegister').style.display = isLogin ? 'none' : 'block';
+  const first = document.getElementById(isLogin ? 'loginEmail' : 'regEmail');
+  if (first) setTimeout(() => first.focus(), 0);
+}
+
+function toggleDemoCorner(force) {
+  const menu = document.getElementById('demoCornerMenu');
+  menu.hidden = typeof force === 'boolean' ? !force : !menu.hidden;
 }
 
 async function handleLoginSubmit(e) {
@@ -158,7 +162,7 @@ async function handleLoginSubmit(e) {
   const btn = document.getElementById('btnLoginSubmit');
   btn.disabled = true;
   try {
-    const res = await fetch('/api/v1/auth/login', {
+    const res = await fetch('api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -179,31 +183,43 @@ async function handleLoginSubmit(e) {
 async function handleRegisterSubmit(e) {
   e.preventDefault();
   document.getElementById('authAlertError').style.display = 'none';
-  const name = document.getElementById('regName').value.trim();
   const email = document.getElementById('regEmail').value.trim();
   const password = document.getElementById('regPassword').value;
-
-  const res = await fetch('/api/v1/auth/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, name }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    document.getElementById('authAlertErrorText').textContent = data.detail || '註冊失敗';
-    document.getElementById('authAlertError').style.display = 'block';
-    return;
+  const btn = document.getElementById('btnRegisterSubmit');
+  btn.disabled = true;
+  try {
+    const res = await fetch('api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, name: '' }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      document.getElementById('authAlertErrorText').textContent = data.detail || '註冊失敗';
+      document.getElementById('authAlertError').style.display = 'block';
+      return;
+    }
+    // 註冊完直接登入，進引導問卷，不用再按一次登入
+    const loginRes = await fetch('api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const loginData = await loginRes.json();
+    if (!loginRes.ok) {
+      showEmailAuth('login');
+      document.getElementById('loginEmail').value = email;
+      return;
+    }
+    showToast('帳號建立完成！先花 1 分鐘認識你');
+    routeUserAfterAuth(loginData.user);
+  } finally {
+    btn.disabled = false;
   }
-  switchAuthTab('login');
-  document.getElementById('loginEmail').value = email;
-  document.getElementById('loginPassword').value = password;
-  const okEl = document.getElementById('authAlertSuccess');
-  okEl.textContent = `帳號 ${email} 已建立完成，請點擊下方按鈕登入並開始首次創業健檢。`;
-  okEl.style.display = 'block';
 }
 
 async function handleGoogleAuth(asNewUser) {
-  const res = await fetch('/api/v1/auth/google', {
+  const res = await fetch('api/v1/auth/google', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ as_new_user: asNewUser }),
@@ -214,16 +230,16 @@ async function handleGoogleAuth(asNewUser) {
 }
 
 async function enterNewbieDemo() {
-  const res = await fetch('/api/v1/auth/demo-newbie', { method: 'POST' });
+  toggleDemoCorner(false);
+  const res = await fetch('api/v1/auth/demo-newbie', { method: 'POST' });
   const data = await res.json();
   showToast('已切換至初次創業者體驗帳號（進入創業健檢）');
   routeUserAfterAuth(data.user);
 }
 
 async function enterReturningDemo() {
-  document.getElementById('loginEmail').value = 'owner@demo.tw';
-  document.getElementById('loginPassword').value = '123456';
-  const res = await fetch('/api/v1/auth/login', {
+  toggleDemoCorner(false);
+  const res = await fetch('api/v1/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: 'owner@demo.tw', password: '123456' }),
@@ -241,7 +257,7 @@ function openResetModal() {
 async function submitPasswordReset() {
   const email = document.getElementById('rstEmailInput').value.trim();
   const new_password = document.getElementById('rstPwdInput').value;
-  const res = await fetch('/api/v1/auth/reset-password', {
+  const res = await fetch('api/v1/auth/reset-password', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, new_password }),
@@ -252,6 +268,7 @@ async function submitPasswordReset() {
     return;
   }
   closeModal('modalReset');
+  showEmailAuth('login');
   document.getElementById('authAlertError').style.display = 'none';
   document.getElementById('loginEmail').value = email;
   document.getElementById('loginPassword').value = new_password;
@@ -264,77 +281,245 @@ async function submitPasswordReset() {
 function routeUserAfterAuth(user) {
   currentUser = user;
   if (user.is_first_time) {
-    document.getElementById('btnSkipToApp').style.display = 'none';
-    showRootView('viewOnboarding');
-    applyIndustryPreset('truck', document.querySelector('.preset-btn'));
+    startWelcome();
   } else {
     enterWorkspace('dashboard');
   }
 }
 
 async function handleLogout() {
-  await fetch('/api/v1/auth/logout', { method: 'POST' });
+  await fetch('api/v1/auth/logout', { method: 'POST' });
   currentUser = null;
   showRootView('viewAuth');
   showToast('已安全登出系統');
 }
 
 // ==================== VIEW 2: 首次創業健檢精靈 ====================
-function applyIndustryPreset(key, btnEl) {
-  const p = INDUSTRY_PRESETS[key];
-  if (!p) return;
-  wzPreset = key;
-  if (wzStep === 0 && !wzDone) wizardRender();
-  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('selected'));
-  if (btnEl) btnEl.classList.add('selected');
+// ==================== VIEW 2: 對話式創業健檢（圖 A） ====================
+const OB_OPEN_DAYS = 25;
+let obMessages = [];
+let obProfile = {};
+let obConsiderations = [];
+let obSlots = [];
+let obBusy = false;
 
-  document.getElementById('obBrand').value = p.brand;
-  document.getElementById('obIndustry').value = p.industry;
-  document.getElementById('obVenue').value = p.venue;
-  document.getElementById('obCity').value = p.city;
-  document.getElementById('obChannel').value = p.channel;
-  document.getElementById('obStage').value = p.stage;
-  document.getElementById('obBudget').value = p.budget;
-  document.getElementById('obFixed').value = p.fixed;
-  document.getElementById('obPrice').value = p.price;
-  document.getElementById('obVarCost').value = p.varCost;
-  document.getElementById('obRevenue').value = p.revenue;
-  document.getElementById('obHours').value = p.hours;
+const OB_SLOT_LABELS = [
+  ['idea', '想賣什麼'],
+  ['store_type', '店面或攤車'],
+  ['city', '營業縣市'],
+  ['startup_budget', '啟動預算'],
+  ['unit_price', '客單價'],
+  ['unit_variable_cost', '每份食材＋包材成本'],
+  ['monthly_fixed_cost', '每月固定支出'],
+  ['weekly_work_hours', '每週投入工時'],
+  ['daily_units', '每天預計賣幾份'],
+];
+
+function obGreeting(isReopen) {
+  if (isReopen) {
+    return '歡迎回來！你之前聊過的資料我都整理在右邊了。想調整哪裡，直接跟我說就好，例如「預算改成 20 萬」。';
+  }
+  return '嗨！我是你的**創業總顧問**。\n\n先別急著算數字，**說說你的點子吧**：想賣什麼？打算開店面，還是用攤車擺夜市、市集？\n\n我會幫你看看這個點子怎麼樣、還有哪些事要先想到，邊聊邊幫你整理創業地圖。';
+}
+
+const OB_FIRST_QUESTION = {
+  idea: '先說說你的點子吧：想賣什麼？',
+  store_type: '你打算**開店面**，還是**用攤車**（夜市、市集、路邊）？',
+  city: '預計在**哪個縣市**營業？',
+  startup_budget: '手上準備的**啟動預算**大概多少？',
+  unit_price: '一份賣多少錢？**每份的食材＋包材成本**大概多少？（例如：賣 80 元、成本 30 元）',
+  unit_variable_cost: '**每份的食材＋包材成本**大概多少？',
+  monthly_fixed_cost: '**每個月固定要付的錢**大概多少？包含租金或攤位費、水電瓦斯。',
+  weekly_work_hours: '你**每週**大概會投入幾小時？',
+  daily_units: '你覺得**一天大概能賣幾份**？',
+};
+
+function resetObChat(isReopen) {
+  let greeting = obGreeting(isReopen);
+  const fromWelcome = isReopen && currentUser && currentUser.roadmap && currentUser.roadmap.is_draft;
+  if (fromWelcome) {
+    const missing = OB_SLOT_LABELS.map(([k]) => k).find(k => obProfile[k] === undefined || obProfile[k] === null || obProfile[k] === '');
+    greeting = '剛剛問卷的回答我都整理在右邊了，還差幾個數字就能算出你自己的損益。' + (missing ? `\n\n我們從這題開始：${OB_FIRST_QUESTION[missing]}` : '');
+  }
+  obMessages = [{ role: 'assistant', content: greeting }];
+  if (!isReopen) {
+    obProfile = {};
+    obConsiderations = [];
+  }
+  obSlots = OB_SLOT_LABELS.map(([key, label]) => ({
+    key, label, value: obProfile[key], done: obProfile[key] !== undefined && obProfile[key] !== null && obProfile[key] !== '',
+  }));
+  document.getElementById('obStarters').style.display = isReopen ? 'none' : 'flex';
+  document.getElementById('obDraftPanel').style.display = 'flex';
+  document.getElementById('obReportPanel').style.display = 'none';
+  renderObChat();
+  renderObDraft(obSlots.every(s => s.done));
   updateLiveObPreview();
-  refreshDocChecklist([]);
+}
+
+function fmtSlotValue(key, v) {
+  if (v === undefined || v === null || v === '') return '';
+  const n = Number(v);
+  if (['startup_budget', 'monthly_fixed_cost'].includes(key)) {
+    return n >= 10000 ? `NT$${(n / 10000).toLocaleString(undefined, { maximumFractionDigits: 1 })} 萬` : `NT$${n.toLocaleString()}`;
+  }
+  if (['unit_price', 'unit_variable_cost'].includes(key)) return `NT$${n.toLocaleString()}`;
+  if (key === 'weekly_work_hours') return `${n} 小時／週`;
+  if (key === 'daily_units') return `${n} 份／天`;
+  return String(v);
+}
+
+function renderObChat(pending) {
+  const stream = document.getElementById('obChatStream');
+  const rows = obMessages.map(m => m.role === 'user'
+    ? `<div class="msg-row user"><div class="msg-bubble">${esc(m.content)}</div></div>`
+    : `<div class="msg-row assistant"><span class="avatar avatar-mascot"><img src="static/assets/mascot/mascot-idle.webp" alt="總顧問" /></span><div class="msg-bubble">${formatRichText(m.content)}</div></div>`
+  );
+  if (pending) {
+    rows.push(`<div class="msg-row assistant"><span class="avatar avatar-mascot"><img src="static/assets/mascot/mascot-idle.webp" alt="總顧問" /></span><div class="msg-bubble" style="color:var(--text-muted);">總顧問思考中…</div></div>`);
+  }
+  stream.innerHTML = rows.join('');
+  setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 30);
+}
+
+const OB_SLOT_ICONS = {
+  idea: '<path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M8 7c0-1.5 1-2 1-3M12 7c0-1.5 1-2 1-3M16 7c0-1.5 1-2 1-3"/>',
+  store_type: '<path d="M3 9l1.5-5h15L21 9"/><path d="M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Z"/><path d="M5 13v7h14v-7"/>',
+  city: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  startup_budget: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M16 12.5h2M3 10h18"/>',
+  unit_price: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  unit_variable_cost: '<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  monthly_fixed_cost: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+  weekly_work_hours: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  daily_units: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+};
+
+function renderObDraft(ready) {
+  const doneCount = obSlots.filter(s => s.done).length;
+  document.getElementById('obProgressBadge').textContent = `${doneCount} / ${obSlots.length}`;
+  const arc = document.getElementById('obRingArc');
+  if (arc) arc.style.strokeDashoffset = String(169.6 * (1 - doneCount / Math.max(obSlots.length, 1)));
+  document.getElementById('obSlotList').innerHTML = obSlots.map(s => `
+    <div class="ob-tile ${s.done ? 'done' : ''}" title="${esc(s.label)}">
+      <svg class="icon ob-tile-icon" viewBox="0 0 24 24">${OB_SLOT_ICONS[s.key] || ''}</svg>
+      <div class="ob-tile-text">
+        <span class="ob-tile-label">${esc(s.label)}</span>
+        <span class="ob-tile-value">${s.done ? esc(fmtSlotValue(s.key, s.value)) : '未解鎖'}</span>
+      </div>
+    </div>
+  `).join('');
+  document.getElementById('obConsiderList').innerHTML = obConsiderations.length
+    ? obConsiderations.map(c => `<div class="ob-consider">${esc(c)}</div>`).join('')
+    : `<div class="ob-consider-empty">聊開之後，總顧問會把要留意的事列在這裡。</div>`;
+  const btnEl = document.getElementById('btnObFinalize');
+  if (btnEl) btnEl.classList.toggle('is-ready', !!ready);
+
+  const btn = document.getElementById('btnObFinalize');
+  const txt = document.getElementById('btnObFinalizeText');
+  const userTurns = obMessages.filter(m => m.role === 'user').length;
+  const canFinalize = ready || (userTurns >= 4 && obProfile.idea && obProfile.store_type);
+  btn.disabled = !canFinalize;
+  txt.textContent = ready
+    ? '產出我的創業地圖'
+    : (canFinalize ? '先用目前資料產出創業地圖（缺的數字會先暫估）' : '再聊幾句，就能產出創業地圖');
+}
+
+function sendObStarter(text) {
+  document.getElementById('obChatInput').value = text;
+  handleObChatSubmit();
+}
+
+function handleObChatKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    handleObChatSubmit();
+  }
+}
+
+async function handleObChatSubmit(e) {
+  if (e) e.preventDefault();
+  if (obBusy) return;
+  const input = document.getElementById('obChatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  document.getElementById('obStarters').style.display = 'none';
+  obMessages.push({ role: 'user', content: text });
+  obBusy = true;
+  document.getElementById('btnObSend').disabled = true;
+  renderObChat(true);
+
+  try {
+    const res = await fetch('api/v1/onboarding/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: obMessages, profile: obProfile, considerations: obConsiderations }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    obProfile = data.profile || obProfile;
+    obConsiderations = data.considerations || obConsiderations;
+    obSlots = data.slots || obSlots;
+    obMessages.push({ role: 'assistant', content: data.reply });
+    renderObDraft(data.ready);
+    updateLiveObPreview();
+  } catch (err) {
+    obMessages.push({ role: 'assistant', content: '抱歉，我這邊連線出了點問題，可以再傳一次嗎？' });
+  } finally {
+    obBusy = false;
+    document.getElementById('btnObSend').disabled = false;
+    renderObChat(false);
+    input.focus();
+  }
 }
 
 function updateLiveObPreview() {
-  const fixed = Number(document.getElementById('obFixed').value) || 0;
-  const price = Number(document.getElementById('obPrice').value) || 1;
-  const varCost = Number(document.getElementById('obVarCost').value) || 0;
-  const rev = Number(document.getElementById('obRevenue').value) || 0;
-  const hours = Math.max(Number(document.getElementById('obHours').value) || 1, 1);
+  _updateLiveObPreview();
+  ['liveMargin', 'liveBep', 'liveWage'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && el.parentElement) el.parentElement.classList.toggle('locked', el.textContent.trim() === '—');
+  });
+}
 
-  const unitMargin = price - varCost;
-  const marginPct = price > 0 ? ((unitMargin / price) * 100).toFixed(1) : '0.0';
-  document.getElementById('liveMargin').textContent = `${marginPct}%`;
-
-  const badge = document.getElementById('liveWageBadge');
+function _updateLiveObPreview() {
+  const p = obProfile || {};
+  const marginEl = document.getElementById('liveMargin');
+  const bepEl = document.getElementById('liveBep');
   const wageEl = document.getElementById('liveWage');
+  const badge = document.getElementById('liveWageBadge');
+  if (!marginEl) return;
+
+  const has = k => p[k] !== undefined && p[k] !== null && p[k] !== '';
+  marginEl.textContent = '—'; bepEl.textContent = '—'; wageEl.textContent = '—';
+  wageEl.style.color = '';
+  badge.className = 'badge badge-brand';
+  badge.textContent = '聊到數字後自動試算';
+  if (!has('unit_price') || !has('unit_variable_cost')) return;
+
+  const price = Number(p.unit_price) || 1;
+  const varCost = Number(p.unit_variable_cost) || 0;
+  const unitMargin = price - varCost;
+  marginEl.textContent = `${((unitMargin / price) * 100).toFixed(1)}%`;
 
   if (unitMargin <= 0) {
-    document.getElementById('liveBep').textContent = '無法回本';
+    bepEl.textContent = '無法回本';
     wageEl.textContent = '虧損';
     wageEl.style.color = '#F87171';
     badge.className = 'badge badge-crimson';
-    badge.textContent = '售價低於變動成本';
+    badge.textContent = '售價低於成本';
     return;
   }
+  if (!has('monthly_fixed_cost')) return;
+  const fixed = Number(p.monthly_fixed_cost) || 0;
+  bepEl.textContent = `${Math.ceil(fixed / unitMargin / OB_OPEN_DAYS).toLocaleString()} 份`;
 
-  const bep = Math.ceil(fixed / unitMargin);
-  const estProfit = Math.round((rev / price) * unitMargin - fixed);
+  if (!has('weekly_work_hours') || !has('daily_units')) return;
+  const hours = Math.max(Number(p.weekly_work_hours) || 1, 1);
+  const monthlyUnits = Number(p.daily_units) * OB_OPEN_DAYS;
+  const estProfit = Math.round(monthlyUnits * unitMargin - fixed);
   const hourly = Math.round(estProfit / (hours * 4.33));
-
-  document.getElementById('liveBep').textContent = `${bep.toLocaleString()} 件`;
   wageEl.textContent = `NT$${hourly.toLocaleString()}`;
-
-  if (hourly < 190) {
+  if (hourly < 196) {
     wageEl.style.color = '#FBBF24';
     badge.className = 'badge badge-amber';
     badge.textContent = hourly <= 0 ? '預估尚未獲利' : '低於基本時薪警示';
@@ -345,42 +530,51 @@ function updateLiveObPreview() {
   }
 }
 
-async function handleOnboardingSubmit(e) {
-  e.preventDefault();
-  const btn = document.getElementById('btnRunOb');
+async function finalizeObRoadmap() {
+  const btn = document.getElementById('btnObFinalize');
+  const txt = document.getElementById('btnObFinalizeText');
   btn.disabled = true;
-  const origHtml = btn.innerHTML;
-  btn.textContent = '總顧問正在協同成本、財稅、法規、行銷專家產出創業地圖...';
+  const origText = txt.textContent;
+  txt.textContent = '總顧問正在協同成本、財稅、法規、行銷專家產出創業地圖…';
+
+  // 沒聊到的數字先用保守暫估值（攤車／店面不同）
+  const isStall = obProfile.store_type === '攤車';
+  const p = obProfile;
+  const num = (k, d) => (p[k] !== undefined && p[k] !== null && p[k] !== '' ? Number(p[k]) : d);
+  const unitPrice = num('unit_price', isStall ? 80 : 180);
+  const payload = {
+    brand_name: p.brand_name || '我的餐飲小店',
+    industry: p.industry || `實體餐飲（${p.store_type || '店面'}）`,
+    channel: p.channel || '實體現場銷售',
+    city: p.city || '臺北市',
+    stage: p.stage || '構想評估期（尚未投入資金）',
+    startup_budget: num('startup_budget', isStall ? 150000 : 800000),
+    monthly_fixed_cost: num('monthly_fixed_cost', isStall ? 15000 : 60000),
+    unit_price: unitPrice,
+    unit_variable_cost: num('unit_variable_cost', Math.round(unitPrice * 0.35)),
+    expected_monthly_revenue: num('expected_monthly_revenue', Math.round(num('daily_units', isStall ? 80 : 60) * unitPrice * OB_OPEN_DAYS)),
+    weekly_work_hours: num('weekly_work_hours', isStall ? 45 : 60),
+    deadline_scale: num('deadline_scale', 1),
+    venue_type: p.venue_type || '',
+  };
 
   try {
-    const payload = {
-      brand_name: document.getElementById('obBrand').value.trim(),
-      industry: document.getElementById('obIndustry').value.trim(),
-      city: document.getElementById('obCity').value,
-      venue_type: document.getElementById('obVenue').value,
-      held_docs: getHeldDocs(),
-      unsure_fields: getUnsureFieldLabels(),
-      channel: document.getElementById('obChannel').value.trim(),
-      stage: document.getElementById('obStage').value,
-      startup_budget: Number(document.getElementById('obBudget').value),
-      monthly_fixed_cost: Number(document.getElementById('obFixed').value),
-      unit_price: Number(document.getElementById('obPrice').value),
-      unit_variable_cost: Number(document.getElementById('obVarCost').value),
-      expected_monthly_revenue: Number(document.getElementById('obRevenue').value),
-      weekly_work_hours: Number(document.getElementById('obHours').value),
-    };
-    const res = await fetch('/api/v1/onboarding', {
+    const res = await fetch('api/v1/onboarding', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     currentUser = data.user;
+    document.getElementById('obDraftPanel').style.display = 'none';
+    document.getElementById('obReportPanel').style.display = 'block';
     renderOnboardingReport(data.roadmap);
     showToast('個人創業地圖與合規時程已建立完成！');
-  } finally {
+  } catch (err) {
+    showToast('產出創業地圖時發生錯誤，請再試一次');
     btn.disabled = false;
-    btn.innerHTML = origHtml;
+    txt.textContent = origText;
   }
 }
 
@@ -408,7 +602,7 @@ function renderOnboardingReport(roadmap) {
     <h3 style="margin:0 0 8px;font-size:17px;">總顧問第一年避雷導航摘要</h3>
     <div style="font-size:14px;color:var(--text-secondary);margin-bottom:14px;line-height:1.65;">${formatRichText(roadmap.advisor_overview)}</div>
 
-    <div style="padding:10px 12px;background:var(--emerald-soft);border:1px solid var(--emerald-border);border-radius:9px;font-size:13px;color:#065F46;margin-bottom:14px;">
+    <div style="padding:10px 12px;background:var(--emerald-soft);border:1px solid var(--emerald-border);border-radius:9px;font-size:13px;color:var(--emerald);margin-bottom:14px;">
       <strong>財稅登記評估：${esc(tax.status)}</strong>（適用稅率：${esc(tax.tax_rate)}）
     </div>
 
@@ -423,25 +617,22 @@ function renderOnboardingReport(roadmap) {
 }
 
 function reopenHealthCheck() {
-  if (currentUser && currentUser.profile) {
-    const p = currentUser.profile;
-    document.getElementById('obBrand').value = p.brand_name || '';
-    document.getElementById('obIndustry').value = p.industry || '';
-    document.getElementById('obCity').value = p.city || '新北市';
-    if (p.venue_type) document.getElementById('obVenue').value = p.venue_type;
-    if (p.stage) document.getElementById('obStage').value = p.stage;
-    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('selected'));
-    document.getElementById('obChannel').value = p.channel || '';
-    document.getElementById('obBudget').value = p.startup_budget || 50000;
-    document.getElementById('obFixed').value = p.monthly_fixed_cost || 8500;
-    document.getElementById('obPrice').value = p.unit_price || 480;
-    document.getElementById('obVarCost').value = p.unit_variable_cost || 175;
-    document.getElementById('obRevenue').value = p.expected_monthly_revenue || 65000;
-    document.getElementById('obHours').value = p.weekly_work_hours || 28;
-    updateLiveObPreview();
-    refreshDocChecklist(p.held_docs || []);
-    document.getElementById('btnSkipToApp').style.display = 'inline-flex';
+  if (typeof closeStagePanel === "function" && smOpenStage) closeStagePanel();
+  const p = (currentUser && currentUser.profile) || {};
+  // 產品聚焦實體餐飲：舊資料不是實體餐飲（例如原本的甜點網售示範帳號）就重新開始聊
+  const hasProfile = Object.keys(p).length > 0 && String(p.industry || '').includes('實體餐飲');
+  if (hasProfile) {
+    obProfile = { ...p };
+    const est = p.estimated_fields || [];
+    est.forEach(k => { delete obProfile[k]; });
+    if (est.includes('unit_price')) delete obProfile.expected_monthly_revenue;
+    if (!est.includes('daily_units') && obProfile.daily_units === undefined && p.expected_monthly_revenue && p.unit_price) {
+      obProfile.daily_units = Math.round(p.expected_monthly_revenue / p.unit_price / OB_OPEN_DAYS);
+    }
+    if (!obProfile.idea) obProfile.idea = p.industry || '';
+    if (!('store_type' in p)) obProfile.store_type = /攤|車|市集|夜市/.test(`${p.industry}${p.channel}`) ? '攤車' : '店面';
   }
+  resetObChat(hasProfile);
   showRootView('viewOnboarding');
 }
 
@@ -452,7 +643,55 @@ function enterWorkspace(pageName) {
   switchWorkspacePage(pageName || 'dashboard');
 }
 
+// ==================== Logo 回首頁 ====================
+function goHome() {
+  closeAdvisorDrawer();
+  if (!currentUser) {
+    showRootView('viewAuth');
+    return;
+  }
+  if (currentUser.is_first_time) {
+    showToast('先完成創業健檢，才會產生你的首頁儀表板');
+    return;
+  }
+  enterWorkspace('dashboard');
+}
+
+// ==================== 右側 AI 總顧問抽屜 ====================
+function openAdvisorDrawer() {
+  selectAdvisor('supervisor');
+  const frame = document.getElementById('advisorChatFrame');
+  document.getElementById('advisorDrawerBody').appendChild(frame);
+  document.getElementById('advisorDrawer').classList.add('open');
+  document.getElementById('advisorDrawer').setAttribute('aria-hidden', 'false');
+  document.getElementById('advisorDrawerOverlay').classList.add('open');
+  renderChatStream();
+  scrollChatToBottom();
+  setTimeout(() => document.getElementById('chatInput').focus(), 250);
+}
+
+function closeAdvisorDrawer() {
+  const drawer = document.getElementById('advisorDrawer');
+  if (!drawer || !drawer.classList.contains('open')) return;
+  const frame = document.getElementById('advisorChatFrame');
+  const home = document.getElementById('advisorChatHome');
+  home.parentNode.insertBefore(frame, home.nextSibling);
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  document.getElementById('advisorDrawerOverlay').classList.remove('open');
+}
+
+function expandAdvisorDrawer() {
+  closeAdvisorDrawer();
+  switchWorkspacePage('advisor');
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeAdvisorDrawer();
+});
+
 function switchWorkspacePage(pageName) {
+  closeAdvisorDrawer();
   const map = {
     dashboard: { page: 'pageDashboard', nav: 'navBtnDashboard' },
     advisor: { page: 'pageAdvisor', nav: 'navBtnAdvisor' },
@@ -493,6 +732,7 @@ function refreshWorkspaceUI() {
   document.getElementById('sbUserEmail').textContent = currentUser.email;
 
   // Dashboard Header & Progress
+  renderDashboardWelcomeCards();
   document.getElementById('dashWelcomeTitle').textContent = `${p.brand_name || currentUser.name} — 營運與合規總覽`;
   document.getElementById('dashWelcomeSub').textContent = `${p.city || ''}｜${p.channel || ''}｜目前階段：${p.stage || '籌備期'}`;
   document.getElementById('dashTaxBadge').textContent = tax.status || '稅籍觀察中';
@@ -502,7 +742,7 @@ function refreshWorkspaceUI() {
 
   // KPIs
   document.getElementById('kpiBep').textContent = cost.break_even_units_monthly ? `${cost.break_even_units_monthly} 件` : '--';
-  document.getElementById('kpiBepSub').textContent = cost.break_even_units_daily ? `約每日需售出 ${cost.break_even_units_daily} 件` : '依固定成本推算';
+  document.getElementById('kpiBepSub').textContent = cost.break_even_units_daily ? `約每天要賣 ${Math.ceil(cost.break_even_units_daily)} 份` : '依固定成本推算';
 
   const wageVal = cost.real_hourly_wage ?? 0;
   const kpiWageEl = document.getElementById('kpiWage');
@@ -523,15 +763,13 @@ function refreshWorkspaceUI() {
     runWhatIfSim();
   }
 
-  renderDocWarning(roadmap.doc_check, document.getElementById('dashDocCard'), true);
-
   // Dashboard Urgent List
   const urgentContainer = document.getElementById('dashUrgentList');
   const activePending = (currentUser.todos || []).filter(t => !t.completed).slice(0, 3);
   if (!activePending.length) {
     urgentContainer.innerHTML = `
-      <div style="padding:16px;background:var(--emerald-soft);border-radius:10px;color:#065F46;font-weight:600;font-size:14px;">
-        所有首年合規與開賣準備事項皆已核銷完成！
+      <div style="padding:16px;background:var(--emerald-soft);border-radius:10px;color:var(--emerald);font-weight:600;font-size:14px;">
+        所有首年合規與開賣準備事項都完成了！
       </div>
     `;
   } else {
@@ -543,7 +781,7 @@ function refreshWorkspaceUI() {
             ${esc(t.agency)} ・ 期限 <span class="num">${esc(t.due_date)}</span>（剩 ${t.days_left} 天）
           </div>
         </div>
-        <button class="btn btn-secondary btn-sm" onclick="switchWorkspacePage('todos')">前往核銷</button>
+        <button class="btn btn-secondary btn-sm" onclick="switchWorkspacePage('todos')">去辦</button>
       </div>
     `).join('');
   }
@@ -559,6 +797,7 @@ function refreshWorkspaceUI() {
     </div>
   `).join('');
 
+  renderStarMap();
   renderChatStream();
   renderTodosPage();
 }
@@ -594,11 +833,246 @@ function runWhatIfSim() {
   wageEl.style.color = wage < 190 ? 'var(--crimson)' : 'var(--emerald)';
 }
 
+
+// ==================== 五位顧問：角色、代表色與專屬工具 ====================
+const ADVISORS = {
+  supervisor: {
+    name: '總顧問', title: '總顧問', tag: '不知道問誰就找我', desc: '先問我，我會找對的人一起回答你。',
+    thinking: '總顧問正在想這題該找誰一起回答…', ph: '問總顧問任何開店的事…',
+    asks: () => {
+      const st = smComputeStages().find(x => x.current);
+      return [st && ['我下一步該做什麼？', st.ask], ['這週要先做哪幾件事？', '依照我的待辦清單，這週最該先做哪幾件事？為什麼？'], ['想跟朋友合夥', '朋友想出資跟我合夥開店，合夥契約、股權分紅與退場條款該怎麼簽才安全？']].filter(Boolean);
+    },
+  },
+  cost: {
+    name: '成本試算', title: '成本試算顧問', tag: '定價、成本、回本', desc: '一份賺多少、一天要賣幾份，我陪你算清楚。',
+    thinking: '成本試算顧問正在按計算機…', ph: '問定價、成本、多久回本…',
+    asks: () => [['我的定價會太低嗎？', '以我目前的定價與成本，定價會不會太低？該怎麼調？'], ['多久能回本？', '以我目前的定價與成本結構，每天要賣幾份才損益兩平？多久能夠回本？'], ['租金多少才合理？', '以我的預估營收，店租或攤位租金抓多少預算才合理？']],
+  },
+  tax: {
+    name: '財稅登記', title: '財稅登記顧問', tag: '登記、發票、補助', desc: '要不要登記、開不開發票、有什麼補助，我幫你看。',
+    thinking: '財稅登記顧問正在翻文件…', ph: '問登記、發票、補助，也可以上傳收據…',
+    asks: () => [['要辦稅籍登記嗎？', '以我的店型和預估營收，需要辦稅籍登記嗎？要開統一發票嗎？'], ['有什麼補助可以拿？', '以我的縣市和預算，有哪些青創補助或貸款可以申請？'], ['行號和公司怎麼選？', '我該登記行號還是公司？稅和責任差在哪裡？']],
+  },
+  legal: {
+    name: '法規合規', title: '法規合規顧問', tag: '許可、證件、稽查', desc: '缺什麼證件、稽查看什麼，我先幫你擋下來。',
+    thinking: '法規合規顧問正在查法條…', ph: '問許可、證件、稽查，也可以上傳證件…',
+    asks: () => [['要先辦哪些許可？', '以我的店型和縣市，要辦哪些登記和許可？順序是什麼？'], ['衛生稽查會看什麼？', '衛生局來稽查會看什麼？我和員工需要做健康檢查嗎？油煙和廢水要怎麼處理？'], ['瓦斯、消防要注意什麼？', '瓦斯和消防安全要注意什麼？要準備哪些設備？']],
+  },
+  marketing: {
+    name: '品牌行銷', title: '品牌行銷顧問', tag: '店名、社群、開幕', desc: '開幕前要發什麼、怎麼吸引第一批客人，我陪你寫。',
+    thinking: '品牌行銷顧問正在想梗…', ph: '問店名、貼文、開幕活動…',
+    asks: () => [['寫一篇開幕貼文', '幫我寫一篇 IG 開幕預告文案，要有店名和主打商品。'], ['排開幕前的社群行程', '幫我排開幕前 14 天的社群預熱行程，每天發什麼？'], ['開幕優惠怎麼設計？', '開幕的行銷優惠怎麼設計才吸引人又不會賠錢？']],
+  },
+};
+let curAdvisor = 'supervisor';
+
+function advAvatar(id) {
+  return `<span class="avatar adv-avatar" data-c="${id}"><img src="static/assets/advisors/${id}.webp" alt="${esc(ADVISORS[id].title)}" /></span>`;
+}
+
+function selectAdvisor(id, focusInput, auto) {
+  if (!ADVISORS[id]) return;
+  const changed = curAdvisor !== id;
+  curAdvisor = id;
+  if (!auto) advPinned = null;
+  if (changed && !((currentUser && currentUser.chat_history) || []).length) renderChatStream();
+  else renderAdvisorUI();
+  highlightRoutedExperts([]);
+  if (changed && auto) {
+    const tab = document.querySelector(`#advTabs .adv-tab[data-id="${id}"]`);
+    if (tab) { tab.classList.remove('pop'); void tab.offsetWidth; tab.classList.add('pop'); }
+  }
+  if (focusInput) document.getElementById('chatInput').focus();
+}
+
+// 判斷這題該由誰回答：一位專家→換他；牽涉好幾位→總顧問統整；看不出來→維持現在這位
+let advPinned = null, advTypeTimer = null, advTypeSeq = 0;
+async function advResolve(q) {
+  const inDrawer = document.getElementById('advisorDrawer').classList.contains('open');
+  if (inDrawer) return 'supervisor';
+  if (advPinned && advPinned.q === q) return advPinned.id;
+  if (!q) return curAdvisor;
+  try {
+    const r = await fetch('api/v1/advisor/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) });
+    if (!r.ok) return curAdvisor;
+    const m = (await r.json()).matched || [];
+    return m.length > 1 ? 'supervisor' : (m[0] || curAdvisor);
+  } catch (e) { return curAdvisor; }
+}
+
+function advShowWho(id) {
+  const el = document.getElementById('advWho');
+  if (!el) return;
+  el.dataset.c = id;
+  el.innerHTML = `<img src="static/assets/advisors/${id}.webp" alt="" />${id === curAdvisor ? '由' : '換'}${esc(ADVISORS[id].title)}${id === curAdvisor ? '回答' : '來回答'}`;
+}
+
+function advOnType() {
+  const input = document.getElementById('chatInput');
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 140) + 'px';
+  clearTimeout(advTypeTimer);
+  const seq = ++advTypeSeq;
+  const q = input.value.trim();
+  if (!q) { advShowWho(curAdvisor); return; }
+  advTypeTimer = setTimeout(async () => {
+    const id = await advResolve(q);
+    if (seq === advTypeSeq) advShowWho(id);
+  }, 250);
+}
+
+function renderAdvisorUI() {
+  const page = document.getElementById('pageAdvisor');
+  if (!page || !currentUser) return;
+  const a = ADVISORS[curAdvisor];
+  page.dataset.advisor = curAdvisor;
+  document.getElementById('advisorChatFrame').dataset.c = curAdvisor;
+  const tabs = document.getElementById('advTabs');
+  if (!tabs.children.length) {
+    tabs.innerHTML = Object.keys(ADVISORS).map(id => `
+      <button type="button" class="adv-tab" data-id="${id}" data-c="${id}" onclick="selectAdvisor('${id}', true)">
+        <span class="adv-tab-img"><img src="static/assets/advisors/${id}.webp" alt="" /></span>
+        <span class="adv-tab-txt"><b>${ADVISORS[id].name}</b><small>${ADVISORS[id].tag}</small></span>
+      </button>`).join('');
+  }
+  tabs.querySelectorAll('.adv-tab').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.id === curAdvisor)));
+  document.getElementById('chatInput').placeholder = a.ph;
+  advOnType();
+  const st = document.getElementById('advStarters');
+  st.innerHTML = '';
+  a.asks().forEach(([label, q]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'starter-chip'; b.textContent = label;
+    b.onclick = () => usePromptStarter(q);
+    st.appendChild(b);
+  });
+  renderAdvisorRail();
+}
+
+function renderAdvisorRail() {
+  const rail = document.getElementById('advRail');
+  const a = ADVISORS[curAdvisor];
+  rail.classList.toggle('no-hero', !((currentUser && currentUser.chat_history) || []).length);
+  rail.innerHTML = `
+    <div class="adv-hero">
+      <img class="adv-hero-img" src="static/assets/advisors/${curAdvisor}.webp" alt="${esc(a.title)}" />
+      <div class="adv-hero-name">${esc(a.title)}</div>
+      <div class="adv-hero-desc">${esc(a.desc)}</div>
+    </div>
+    <div class="adv-tool" id="advTool"></div>`;
+  ({ supervisor: advToolSupervisor, cost: advToolCost, tax: advToolTax, legal: advToolLegal, marketing: advToolMarketing })[curAdvisor](document.getElementById('advTool'));
+}
+
+const advRow = (k, v) => `<div class="adv-row"><span>${k}</span><b>${v}</b></div>`;
+const advDaysTo = d => Math.round((new Date(d + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);
+
+function advToolSupervisor(el) {
+  const st = smComputeStages().find(x => x.current) || {};
+  const next = ((currentUser.todos) || []).filter(t => !t.completed)
+    .sort((x, y) => String(x.due_date || '9999').localeCompare(String(y.due_date || '9999'))).slice(0, 3);
+  el.innerHTML = `<div class="adv-tool-title">你現在的進度</div>
+    ${advRow('目前關卡', st.n ? `第 ${st.n} 關 ${esc(st.name)}` : '—')}
+    ${advRow('整體進度', `${(currentUser.progress || {}).pct || 0}%`)}
+    <div class="adv-tool-sub">接下來最急的事</div>
+    ${next.map(t => { const d = advDaysTo(t.due_date); return `<div class="adv-todo"><span>${esc(t.title)}</span><em class="${d <= 3 ? 'hot' : ''}">${d < 0 ? '已過期' : d === 0 ? '今天' : `剩 ${d} 天`}</em></div>`; }).join('') || '<div class="adv-note">目前沒有待辦，很棒！</div>'}
+    <button type="button" class="btn btn-secondary btn-sm adv-tool-btn" onclick="switchWorkspacePage('todos')">看全部待辦</button>`;
+}
+
+function advToolCost(el) {
+  const p = currentUser.profile || {};
+  const price = +p.unit_price || 0, cost = +p.unit_variable_cost || 0, fixed = +p.monthly_fixed_cost || 0;
+  if (!price) { el.innerHTML = '<div class="adv-tool-title">售價試算</div><div class="adv-note">先完成創業健檢，我才有數字可以算。</div>'; return; }
+  const min = Math.max(1, Math.floor(cost * 0.8)), max = Math.max(Math.ceil(price * 2), min + 10);
+  el.innerHTML = `<div class="adv-tool-title">售價試算</div>
+    <label class="adv-row" for="advPrice"><span>一份賣</span><b><span id="advPriceVal">${price}</span> 元</b></label>
+    <input id="advPrice" type="range" min="${min}" max="${max}" step="1" value="${price}" />
+    ${advRow('一份成本', `${Math.round(cost).toLocaleString()} 元`)}
+    ${advRow('每月固定支出', `${Math.round(fixed).toLocaleString()} 元`)}
+    <div class="adv-big"><small>每天要賣</small><strong id="advUnits"></strong><small id="advUnitsSub"></small></div>
+    <div class="adv-note">以一個月開 25 天算。這裡只是試算，不會改到你的資料。</div>`;
+  const calc = () => {
+    const v = +document.getElementById('advPrice').value;
+    document.getElementById('advPriceVal').textContent = v;
+    const m = v - cost;
+    document.getElementById('advUnits').textContent = m > 0 ? `${Math.ceil(Math.ceil(fixed / m) / 25).toLocaleString()} 份` : '賣越多虧越多';
+    document.getElementById('advUnitsSub').textContent = m > 0 ? `才打平，每份賺 ${Math.round(m)} 元` : '售價要高於成本';
+  };
+  document.getElementById('advPrice').oninput = calc;
+  calc();
+}
+
+function advToolTax(el) {
+  const p = currentUser.profile || {}, tax = (currentUser.roadmap || {}).tax_metrics || {};
+  const rev = +p.expected_monthly_revenue || 0;
+  const w = Math.min(100, rev / 300000 * 100);
+  const msg = rev >= 200000 ? '已經到要開發票的標準了' : rev >= 100000 ? `再 ${(200000 - rev).toLocaleString()} 元就要開發票` : `再 ${(100000 - rev).toLocaleString()} 元就要辦稅籍登記`;
+  const subs = ((currentUser.roadmap || {}).subsidies || []).slice(0, 2);
+  el.innerHTML = `<div class="adv-tool-title">離門檻還有多遠</div>
+    ${advRow('預估月營收', rev ? `${rev.toLocaleString()} 元` : '還沒填')}
+    <div class="adv-bar"><i style="width:${w}%"></i><s style="left:33.33%"></s><s style="left:66.66%"></s></div>
+    <div class="adv-bar-lab"><span style="left:33.33%">10 萬<br>要登記</span><span style="left:66.66%">20 萬<br>要開發票</span></div>
+    ${rev ? `<div class="adv-hint">${msg}</div>` : ''}
+    ${/店面/.test((p.store_type || '') + (p.venue_type || '')) ? '<div class="adv-note">你是開店面，不管營收多少，開張前都要先登記。</div>' : ''}
+    ${tax.status ? `<div class="adv-note">目前判斷：${esc(tax.status)}</div>` : ''}
+    ${subs.length ? `<div class="adv-tool-sub">可以看看的補助</div>${subs.map(x => `<div class="adv-todo"><span>${esc(x.name || x.title || '')}</span></div>`).join('')}` : ''}`;
+}
+
+function advVenue(p) {
+  if (p.venue_type) return p.venue_type;
+  const t = `${p.store_type || ''}${p.industry || ''}${p.channel || ''}`;
+  if (/餐車/.test(t)) return '移動餐車／路邊流動攤';
+  if (/攤|夜市|市集/.test(t)) return '市集／商圈固定攤位';
+  if (/店面|門市/.test(t)) return '有門市的實體店面（一樓／街邊店）';
+  return '居家工作室／無內用備料';
+}
+
+async function advToolLegal(el) {
+  const p = currentUser.profile || {};
+  el.innerHTML = '<div class="adv-tool-title">文件檢查</div><div class="adv-note">檢查中…</div>';
+  let d;
+  try {
+    const r = await fetch('api/v1/compliance/check', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ venue_type: advVenue(p), industry: p.industry || '', held_docs: p.held_docs || [], expected_monthly_revenue: +p.expected_monthly_revenue || 0 }) });
+    if (!r.ok) throw new Error();
+    d = await r.json();
+  } catch (e) { el.innerHTML = '<div class="adv-tool-title">文件檢查</div><div class="adv-note">暫時讀不到，等一下再試。</div>'; return; }
+  el.innerHTML = `<div class="adv-tool-title">文件檢查 <em>${d.held_count} / ${d.total}</em></div>
+    <div class="adv-bar"><i style="width:${d.readiness_pct}%"></i></div>
+    ${d.items.map(i => `<label class="adv-doc ${i.held ? 'ok' : ''}" title="${esc(i.held ? '' : i.penalty)}"><input type="checkbox" value="${esc(i.id)}" ${i.held ? 'checked' : ''} /><span>${esc(i.label.replace(/（.*?）/g, ''))}${i.held ? '' : `<small>${esc(i.penalty)}</small>`}</span></label>`).join('')}
+    <div class="adv-note">已經有的打勾就好，我回答時會一起考慮。</div>`;
+  el.querySelectorAll('input').forEach(c => c.onchange = async () => {
+    const held = [...el.querySelectorAll('input:checked')].map(x => x.value);
+    const r = await fetch('api/v1/profile/held-docs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ held_docs: held }) });
+    if (r.ok) currentUser = (await r.json()).user; else showToast('沒有存成功，請再試一次');
+    if (curAdvisor === 'legal') renderAdvisorRail();
+  });
+}
+
+function advToolMarketing(el) {
+  const key = 'sc_open_' + (currentUser.email || '');
+  let day = '';
+  try { day = localStorage.getItem(key) || ''; } catch (e) {}
+  if (!day) day = ((currentUser.todos) || []).map(t => t.due_date).filter(Boolean).sort().pop() || '';
+  const iso = n => { const d = new Date(day + 'T00:00:00'); d.setDate(d.getDate() - n); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  const left = day ? advDaysTo(day) : null;
+  const steps = [[14, '公開店名和招牌', '幫我寫開幕前 14 天的社群貼文：第一次公開店名和招牌。'], [7, '試做、試吃影片', '幫我寫開幕前 7 天的社群貼文：試做或試吃影片的文案。'], [3, '公布開幕優惠', '幫我寫開幕前 3 天的社群貼文：公布開幕優惠。'], [0, '開幕打卡活動', '幫我寫開幕當天的社群貼文：打卡活動。']];
+  el.innerHTML = `<div class="adv-tool-title">開幕倒數</div>
+    <label class="adv-row" for="advOpenDay"><span>預計開幕日</span><input id="advOpenDay" type="date" value="${esc(day)}" /></label>
+    ${left !== null ? `<div class="adv-big"><small>距離開幕</small><strong>${left > 0 ? `${left} 天` : left === 0 ? '就是今天' : '已開幕'}</strong></div>` : ''}
+    ${steps.map(([n, t], i) => `<button type="button" class="adv-step" data-i="${i}"><em class="${left !== null && left < n ? 'past' : ''}">${day ? iso(n) : n ? `前 ${n} 天` : '當天'}</em><span>${t}</span><b>幫我寫</b></button>`).join('')}`;
+  document.getElementById('advOpenDay').onchange = e => { try { localStorage.setItem(key, e.target.value); } catch (x) {} advToolMarketing(el); };
+  el.querySelectorAll('.adv-step').forEach(b => b.onclick = () => usePromptStarter(steps[+b.dataset.i][2]));
+}
+
 // ==================== PAGE 2: AI 總顧問諮詢室 ====================
 function usePromptStarter(text) {
   const input = document.getElementById('chatInput');
   input.value = text;
   input.focus();
+  // 這是目前這位顧問自己的建議問題，指定由他回答
+  advPinned = { q: text, id: curAdvisor };
+  advOnType();
 }
 
 function handleChatKeydown(e) {
@@ -633,11 +1107,8 @@ function clearChatPhoto() {
 }
 
 function highlightRoutedExperts(agentIds) {
-  ['cost', 'tax', 'legal', 'marketing'].forEach(id => {
-    const el = document.getElementById(`expCard_${id}`);
-    if (el) {
-      el.classList.toggle('active', (agentIds || []).includes(id));
-    }
+  document.querySelectorAll('#advTabs .adv-tab').forEach(el => {
+    el.classList.toggle('answered', curAdvisor === 'supervisor' && (agentIds || []).includes(el.dataset.id));
   });
 }
 
@@ -648,16 +1119,24 @@ async function handleChatSubmit(e) {
   if (!q && !chatImageBase64) return;
 
   const btn = document.getElementById('btnSendChat');
+  if (btn.disabled) return;
   btn.disabled = true;
 
-  // 立即在畫面上顯示思考中氣泡
+  // 依問題自動換成最適合的顧問
+  const target = await advResolve(q);
+  if (target !== curAdvisor) selectAdvisor(target, false, true);
+
+  // 立即顯示使用者的問題與「思考中」氣泡
   const stream = document.getElementById('chatStream');
+  const adv = ADVISORS[curAdvisor];
+  if (!((currentUser && currentUser.chat_history) || []).length) stream.innerHTML = '';
   const tempDiv = document.createElement('div');
-  tempDiv.className = 'msg-row assistant';
+  tempDiv.style.display = 'contents';
   tempDiv.innerHTML = `
-    <span class="avatar">顧</span>
-    <div class="msg-bubble" style="color:var(--text-muted);">
-      總顧問正在判斷問題領域並調度專業子 Agent 檢索台灣法規與財稅資料庫...
+    <div class="msg-row user"><div class="msg-bubble">${esc(q || '（照片）')}</div></div>
+    <div class="msg-row assistant">
+      ${advAvatar(curAdvisor)}
+      <div class="msg-bubble" style="color:var(--text-muted);">${esc(adv.thinking)}</div>
     </div>
   `;
   stream.appendChild(tempDiv);
@@ -665,19 +1144,22 @@ async function handleChatSubmit(e) {
 
   const payload = {
     question: q,
+    advisor: curAdvisor === 'supervisor' ? '' : curAdvisor,
     image_base64: chatImageBase64,
     image_mime: chatImageMime,
     image_filename: chatImageName,
   };
   input.value = '';
+  advOnType();
   clearChatPhoto();
 
   try {
-    const res = await fetch('/api/v1/advisor/ask', {
+    const res = await fetch('api/v1/advisor/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (!res.ok) throw new Error('ask failed');
     const data = await res.json();
     highlightRoutedExperts(data.routed_agents || []);
     if (data.user) {
@@ -685,8 +1167,13 @@ async function handleChatSubmit(e) {
       refreshWorkspaceUI();
     }
     if (data.auto_added_referral_todo) {
-      showToast('已偵測個案需求，自動將「預約真人專家諮詢」排入行動清單');
+      showToast('已偵測個案需求，已幫你把「預約真人專家諮詢」加到待辦清單');
     }
+  } catch (err) {
+    tempDiv.remove();
+    input.value = q;
+    advOnType();
+    showToast('訊息沒有送出去，請再試一次');
   } finally {
     btn.disabled = false;
     scrollChatToBottom();
@@ -697,15 +1184,20 @@ function renderChatStream() {
   const stream = document.getElementById('chatStream');
   const history = (currentUser && currentUser.chat_history) || [];
   if (!history.length) {
+    const a = ADVISORS[curAdvisor];
     stream.innerHTML = `
-      <div style="text-align:center;padding:48px 20px;color:var(--text-muted);">
-        <div style="font-weight:700;font-size:16px;color:var(--text-primary);margin-bottom:6px;">開始你的第一筆創業諮詢</div>
-        <div style="font-size:13.5px;">點選下方常見問題標籤，或上傳收據／合約照片，由總顧問分派四大專家為你解答。</div>
+      <div class="adv-empty">
+        <img src="static/assets/advisors/${curAdvisor}.webp" alt="" />
+        <div class="adv-empty-title">嗨，我是${esc(a.title)}</div>
+        <div class="adv-empty-sub">${esc(a.desc)}</div>
       </div>
     `;
+    renderAdvisorUI();
+    highlightRoutedExperts([]);
     return;
   }
 
+  renderAdvisorUI();
   // 點亮最後一則回覆所使用的專家
   const lastAssistant = [...history].reverse().find(m => m.role === 'assistant');
   if (lastAssistant && lastAssistant.routed_agents) {
@@ -729,9 +1221,12 @@ function renderChatStream() {
       `;
     }
 
-    const tagsHtml = (msg.routed_agents || []).map(id =>
-      `<span class="badge badge-brand" style="font-size:11px;">${esc(agentNameMap[id] || id)}</span>`
-    ).join(' ');
+    const who = ADVISORS[msg.advisor] ? msg.advisor : 'supervisor';
+    const tagsHtml = `<span class="adv-who">${esc(ADVISORS[who].title)}</span>` + (who === 'supervisor' && (msg.routed_agents || []).length
+      ? `<span class="adv-from">問過 ${msg.routed_agents.map(id => `<button type="button" class="adv-mini" data-c="${esc(id)}" onclick="selectAdvisor('${esc(id)}', true)" title="單獨找${esc(agentNameMap[id] || id)}顧問聊">${esc(agentNameMap[id] || id)}</button>`).join('')}</span>` : '');
+    const handoffHtml = (msg.suggested_advisors || []).filter(id => ADVISORS[id]).map(id =>
+      `<button type="button" class="adv-handoff" data-c="${id}" data-q="${esc((history[idx - 1] || {}).content || '')}" onclick="selectAdvisor('${id}');usePromptStarter(this.dataset.q)"><img src="static/assets/advisors/${id}.webp" alt="" />這題${esc(agentNameMap[id])}顧問更熟，換他來</button>`
+    ).join('');
 
     const citationsHtml = (msg.citations || []).length ? `
       <div class="citation-grid">
@@ -740,6 +1235,7 @@ function renderChatStream() {
             <div>
               <div style="font-weight:700;color:var(--text-primary);">${esc(c.title)}</div>
               <div style="color:var(--text-muted);font-size:11.5px;">${esc(c.agency)} ・ ${esc(c.law_article)}</div>
+              ${c.verify_text ? `<button type="button" class="kb-tag" data-v="${esc(c.verify)}" onclick="openKbModal()">${esc(c.verify_text)}</button>` : ''}
             </div>
             <a href="${esc(c.official_url)}" target="_blank" rel="noopener">查驗法源 ↗</a>
           </div>
@@ -759,9 +1255,9 @@ function renderChatStream() {
           </div>
           <p style="margin:0 0 8px;">${esc(ref.reason)}</p>
           <div style="font-weight:700;margin-bottom:8px;">
-            推薦窗口：<a href="${esc(ref.expert_url)}" target="_blank" rel="noopener" style="color:#92400E;">${esc(ref.expert_name)} ↗</a>
+            推薦窗口：<a href="${esc(ref.expert_url)}" target="_blank" rel="noopener" style="color:var(--amber);">${esc(ref.expert_name)} ↗</a>
           </div>
-          <div style="background:#FFFFFF;padding:10px 12px;border-radius:8px;border:1px solid var(--amber-border);">
+          <div style="background:var(--bg-surface);padding:10px 12px;border-radius:8px;border:1px solid var(--amber-border);">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
               <strong style="font-size:12.5px;">AI 已為您擬妥的諮詢提問清單：</strong>
               <button type="button" class="btn btn-secondary btn-sm" style="min-height:28px;padding:2px 10px;font-size:11.5px;" data-q="${esc(qListText)}" onclick="navigator.clipboard.writeText(this.dataset.q);showToast('已複製專家提問清單')">複製清單</button>
@@ -771,17 +1267,17 @@ function renderChatStream() {
             </ol>
           </div>
           <div style="margin-top:10px;display:flex;justify-content:flex-end;">
-            <button type="button" class="btn btn-primary btn-sm" onclick="switchWorkspacePage('todos')">前往行動清單查看預約時程 →</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="switchWorkspacePage('todos')">前往待辦清單查看 →</button>
           </div>
         </div>
       `;
-    } else if (msg.suggested_todo) {
+    } else if (msg.suggested_todo && !(msg.suggested_advisors || []).length) {
       const encodedTodo = encodeURIComponent(JSON.stringify(msg.suggested_todo));
       actionFooterHtml = `
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
           <span style="font-size:12.5px;color:var(--text-secondary);">建議後續行動：<strong>${esc(msg.suggested_todo.title)}</strong></span>
           <div style="display:flex;gap:8px;">
-            <button type="button" class="btn btn-emerald btn-sm" onclick="addSuggestedTodoFromChat('${encodedTodo}', this)">排入行動清單並追蹤</button>
+            <button type="button" class="btn btn-emerald btn-sm" onclick="addSuggestedTodoFromChat('${encodedTodo}', this)">加到待辦清單</button>
           </div>
         </div>
       `;
@@ -789,13 +1285,14 @@ function renderChatStream() {
 
     return `
       <div class="msg-row assistant">
-        <span class="avatar">顧</span>
+        ${advAvatar(who)}
         <div class="msg-bubble">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
             <div style="display:flex;gap:5px;flex-wrap:wrap;">${tagsHtml}</div>
             <span style="font-size:11.5px;color:var(--text-muted);">${esc(msg.timestamp || '')}</span>
           </div>
           <div>${formatRichText(msg.content)}</div>
+          ${handoffHtml}
           ${citationsHtml}
           ${actionFooterHtml}
         </div>
@@ -814,136 +1311,294 @@ function scrollChatToBottom() {
 async function addSuggestedTodoFromChat(encodedJson, btnEl) {
   const payload = JSON.parse(decodeURIComponent(encodedJson));
   btnEl.disabled = true;
-  const res = await fetch('/api/v1/todos', {
+  const res = await fetch('api/v1/todos', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
   const data = await res.json();
   currentUser = data.user;
+  tdSel = ((data.user.todos || [])[0] || {}).id || null;
   refreshWorkspaceUI();
-  showToast('已加入行動清單，為你跳轉至時程管理');
+  showToast('已加到待辦清單');
   switchWorkspacePage('todos');
 }
 
 async function clearChatHistory() {
-  const res = await fetch('/api/v1/advisor/history', { method: 'DELETE' });
+  const res = await fetch('api/v1/advisor/history', { method: 'DELETE' });
   const data = await res.json();
   currentUser = data.user;
   renderChatStream();
   showToast('對話紀錄已清空');
 }
 
-// ==================== PAGE 3: 行動清單、推播中心、延後3天與憑證核銷 ====================
-function setTodoFilter(filterKey, btnEl) {
-  activeTodoFilter = filterKey;
-  document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
-  if (btnEl) btnEl.classList.add('active');
-  renderTodosPage();
+// ==================== PAGE 3: 待辦清單（左邊挑一件，右邊照三步驟做） ====================
+let tdSel = null;          // 目前選到的待辦
+const tdProof = {};        // 選好但還沒送出的檔案：{ name, type, dataUrl, reviewing, note }
+const tdNarrow = window.matchMedia('(max-width: 960px)');
+tdNarrow.addEventListener('change', () => { if (currentUser) renderTodosPage(); });
+
+// 把原本很長的待辦，翻成白話的短標題和三個步驟。doc=false 代表不需要上傳證明
+const TD_GUIDES = [
+  [/非登不可|食品業者登錄/, { t: '辦食品業者登錄', s1: '到食藥署網站申請', link: '前往申請', s2: '上傳登錄完成的畫面' }],
+  [/商標/, { t: '查店名有沒有被註冊', s1: '到智慧財產局網站查店名', link: '前往查詢', s2: '上傳查詢結果的截圖' }],
+  [/標示|過敏原/, { t: '做好食品標示貼紙', s1: '看清楚標示要寫什麼', s2: '上傳貼紙的照片' }],
+  [/使用執照|使用類組/, { t: '查店面能不能做餐飲', s1: '查這間店面的使用執照', s2: '上傳查到的資料' }],
+  [/瓦斯|鋼瓶/, { t: '檢查瓦斯和滅火器', s1: '檢查鋼瓶日期、管線和滅火器', s2: '拍一張現場照片' }],
+  [/攤販|攤位/, { t: '申請攤位許可', s1: '問市政府或夜市主辦單位怎麼申請', s2: '上傳許可或租約' }],
+  [/健康檢查/, { t: '去做健康檢查', s1: '到醫院做餐飲人員健檢', s2: '上傳健檢報告' }],
+  [/油煙|廢水|廚餘/, { t: '處理好油煙和廢水', s1: '決定油煙、廢水、廚餘怎麼處理', s2: '上傳設備照片或估價單' }],
+  [/消防/, { t: '準備消防設備', s1: '向消防局確認要裝哪些設備', s2: '上傳設備照片或申報書' }],
+  [/責任險|保險|保單/, { t: '買產品責任險', s1: '找保險公司投保', s2: '上傳保單' }],
+  [/新創圓夢網.*(顧問|專家)|真人(顧問|專家)/, { t: '預約免費真人顧問', s1: '到新創圓夢網預約', link: '前往預約', doc: false, s2: '跟真人顧問談過' }],
+  [/須辦理.*稅籍|稅籍登記申請|商業登記|營業登記/, { t: '辦稅籍登記', s1: '向國稅局申請登記', s2: '上傳核准的文件' }],
+  [/帳冊|帳務|記帳|憑證/, { t: '準備每月記帳表', s1: '把進貨單據收在同一個地方', doc: false, s2: '記下這個月的營業額' }],
+  [/合約|契約|租約/, { t: '看懂合約再簽', s1: '把合約從頭看一遍', s2: '上傳合約，AI 幫你檢查' }],
+];
+const TD_CAT_ADV = { '法規合規': 'legal', '財稅登記': 'tax', '成本試算': 'cost', '品牌行銷': 'marketing' };
+
+function tdGuide(td) {
+  const full = String(td.title || '').replace(/^跟進辦理：/, '');
+  const adv = TD_CAT_ADV[td.category] || 'supervisor';
+  // 參考網址：首頁類的通用連結沒有幫助，就不放
+  let url = /^https?:\/\//.test(td.source_url || '') ? td.source_url : '';
+  if (/^https?:\/\/(startup|smelearning)\.sme\.gov\.tw\/?$/.test(url) && td.category !== '轉介真人專家') url = '';
+  let g;
+  if (adv === 'marketing') {
+    g = { t: /貼文/.test(full) ? '寫開幕前的貼文' : /預熱|冷啟動/.test(full) ? '開幕前先累積客人' : full, s1: '請行銷顧問幫你寫', ask: true, doc: false, s2: '發到你的社群' };
+  } else if (adv === 'cost') {
+    g = { t: /損益/.test(full) ? '確認每天要賣幾份' : full, s1: '請成本顧問幫你算', ask: true, doc: false, s2: '照算出來的數字調整' };
+  } else {
+    const hit = TD_GUIDES.find(([re]) => re.test(full));
+    g = hit ? { ...hit[1] } : { t: full, s1: url ? '看清楚怎麼辦' : '先把這件事辦好', s2: '有收據或文件就上傳' };
+  }
+  if (td.source_label === '官方參考出處') g.t = full; // 自己新增的待辦，標題照使用者打的
+  if (g.doc === undefined) g.doc = true;
+  if (url && !g.ask) g.link = g.link || (/law\.|LawContent/i.test(url) ? '看規定' : '看說明');
+  else g.link = '';
+  const why = /諮詢室轉入|毛利率/.test(td.note || '') ? '' : (td.note || '');
+  return { ...g, full, adv, url, why };
+}
+
+function tdDays(td) {
+  const d = td.days_left;
+  if (typeof d !== 'number') return '';
+  const cls = d <= 4 ? 'hot' : d <= 7 ? 'warm' : 'cool';
+  return `<span class="td-days ${cls}">${d < 0 ? '已過期' : d === 0 ? '今天' : `剩 ${d} 天`}</span>`;
+}
+
+function tdGroups() {
+  const all = (currentUser && currentUser.todos) || [];
+  const byDay = (a, b) => (a.days_left ?? 999) - (b.days_left ?? 999);
+  return {
+    doing: all.filter(t => !t.completed && t.step > 0).sort(byDay),
+    todo: all.filter(t => !t.completed && !(t.step > 0)).sort(byDay),
+    done: all.filter(t => t.completed).sort((a, b) => String(b.completed_at || '').localeCompare(String(a.completed_at || ''))),
+  };
 }
 
 function renderTodosPage() {
-  if (!currentUser) return;
-  const prog = currentUser.progress || {};
-  document.getElementById('yearOneCertBanner').style.display = prog.all_completed ? 'flex' : 'none';
-  document.getElementById('todosAdvisorNextTip').textContent =
-    currentUser.latest_advisor_tip || '請依到期日優先順序完成申辦並上傳收據或核准函核銷。';
+  const list = document.getElementById('tdList');
+  const detail = document.getElementById('tdDetail');
+  if (!currentUser || !list) return;
+  const g = tdGroups();
+  const all = [...g.doing, ...g.todo, ...g.done];
+  if (!all.some(t => t.id === tdSel)) tdSel = null;
+  if (!tdSel && !tdNarrow.matches) tdSel = (g.doing[0] || g.todo[0] || {}).id || null;
 
-  const allTodos = currentUser.todos || [];
-  const filtered = allTodos.filter(t => {
-    if (activeTodoFilter === 'urgent') return !t.completed && t.needs_7day_push;
-    if (activeTodoFilter === 'done') return t.completed;
-    if (activeTodoFilter === '法規合規') return t.category === '法規合規';
-    if (activeTodoFilter === '財稅登記') return t.category === '財稅登記';
-    if (activeTodoFilter === 'other') return !['法規合規', '財稅登記'].includes(t.category);
-    return true;
-  });
+  document.getElementById('tdProgText').innerHTML = `完成 <b>${g.done.length} / ${all.length}</b>`;
+  document.getElementById('tdProgFill').style.width = `${all.length ? Math.round(g.done.length / all.length * 100) : 0}%`;
 
-  const wrapper = document.getElementById('todosListWrapper');
-  if (!filtered.length) {
-    wrapper.innerHTML = `
-      <div class="card" style="text-align:center;color:var(--text-muted);padding:36px 20px;">
-        此篩選分類下目前無待辦項目。
-      </div>
-    `;
-  } else {
-    wrapper.innerHTML = filtered.map(td => {
-      const catBadge = td.category === '法規合規' ? 'badge-crimson'
-        : td.category === '財稅登記' ? 'badge-amber'
-        : td.category === '轉介真人專家' ? 'badge-brand' : 'badge-emerald';
+  // 手機版時步驟卡會被放進清單裡，重畫前先搬出來
+  document.querySelector('#pageTodos .td-layout').appendChild(detail);
+  const top = list.scrollTop;
+  const group = (key, name, items) => items.length ? `
+    <div class="td-group ${key}"><i></i>${name}</div>
+    ${items.map(t => {
+      const gd = tdGuide(t);
+      return `<button type="button" class="td-item ${key}${t.id === tdSel ? ' on' : ''}" data-id="${esc(t.id)}" aria-pressed="${t.id === tdSel}" onclick="tdSelect(this.dataset.id)">
+        ${key === 'done' ? '<span class="td-tick">✓</span>' : `<img class="td-av" data-c="${gd.adv}" src="static/assets/advisors/${gd.adv}.webp" alt="${esc(ADVISORS[gd.adv].title)}" />`}
+        <span class="td-name">${esc(gd.t)}</span>${key === 'done' ? '' : tdDays(t)}
+      </button>`;
+    }).join('')}` : '';
+  list.innerHTML = group('doing', '辦理中', g.doing) + group('todo', '還沒開始', g.todo) + group('done', '完成了', g.done)
+    || '<div class="td-none">目前沒有待辦。</div>';
+  list.scrollTop = top;
 
-      return `
-        <div class="task-card ${td.completed ? 'completed' : ''} ${td.needs_7day_push ? 'urgent' : ''}">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
-            <div class="task-title" style="font-weight:700;font-size:15px;">${esc(td.title)}</div>
-            <span class="badge ${catBadge}">${esc(td.category)}</span>
-          </div>
-
-          <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--text-muted);margin-top:8px;">
-            <span>主管機關：${esc(td.agency)}</span>
-            <span>期限：<strong class="num" style="color:var(--text-primary);">${esc(td.due_date)}</strong>（${td.completed ? '已結案' : `剩 ${td.days_left} 天`}${td.postponed_count ? `・已順延 ${td.postponed_count} 次` : ''}）</span>
-            <a href="${esc(td.source_url)}" target="_blank" rel="noopener" style="color:var(--brand);font-weight:700;text-decoration:none;">${esc(td.source_label || '官方申辦連結')} ↗</a>
-          </div>
-
-          ${td.note ? `<div style="margin-top:8px;font-size:12.5px;color:var(--crimson);background:var(--crimson-soft);padding:7px 10px;border-radius:7px;">風險提示：${esc(td.note)}</div>` : ''}
-
-          ${!td.completed ? `
-            <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px;">
-              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
-                  <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                  <span id="fileLbl_${td.id}">選擇憑證／合約檔案（圖或 PDF）</span>
-                  <input type="file" id="proofFile_${td.id}" accept="image/*,.pdf" style="display:none;" onchange="updateProofFileName('${td.id}', this)" />
-                </label>
-                <input type="text" id="proofNote_${td.id}" placeholder="${esc(getTodoNotePlaceholder(td.title))}" style="flex:1;min-width:190px;font-size:13px;padding:7px 11px;border:1px solid var(--border-strong);border-radius:8px;" />
-              </div>
-
-              <div id="aiReviewBox_${td.id}">${todoAiReviews[td.id] ? buildAiReviewHtml(todoAiReviews[td.id]) : ''}</div>
-
-              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <button type="button" id="btnReview_${td.id}" class="btn btn-primary btn-sm" onclick="reviewTodoProofWithAI('${td.id}')">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                    AI 審閱憑證
-                  </button>
-                  <button type="button" class="btn btn-emerald btn-sm" onclick="verifyCompleteTodo('${td.id}')">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-                    上傳核銷並更新地圖
-                  </button>
-                  <button type="button" class="btn btn-amber btn-sm" onclick="snoozeTodo3Days('${td.id}')">
-                    尚未完成・順延 3 天
-                  </button>
-                </div>
-                <div style="display:flex;gap:6px;">
-                  <button type="button" class="btn btn-ghost btn-sm" onclick="sendPushReminder('${td.id}', 'LINE')">LINE 提醒</button>
-                  <button type="button" class="btn btn-ghost btn-sm" onclick="sendPushReminder('${td.id}', 'Email')">Email 提醒</button>
-                </div>
-              </div>
-            </div>
-          ` : `
-            <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-              <div style="display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--emerald);font-weight:600;">
-                ${td.proof_image_preview ? `<img src="${esc(td.proof_image_preview)}" alt="核銷憑證" style="height:36px;border-radius:5px;border:1px solid var(--emerald-border);" />` : ''}
-                <span>已歸檔憑證：${esc(td.proof_filename || '線上簽核')}${td.proof_note ? `（${esc(td.proof_note)}）` : ''}</span>
-              </div>
-              <button type="button" class="btn btn-ghost btn-sm" onclick="undoCompleteTodo('${td.id}')">撤銷完成</button>
-            </div>
-          `}
-        </div>
-      `;
-    }).join('');
-  }
-
-  renderPushPhoneLogs();
-}
-
-function updateProofFileName(todoId, input) {
-  const lbl = document.getElementById(`fileLbl_${todoId}`);
-  if (lbl && input.files && input.files[0]) {
-    lbl.textContent = input.files[0].name;
+  renderTodoDetail();
+  if (tdNarrow.matches && tdSel) {
+    const el = list.querySelector('.td-item.on');
+    if (el) el.after(detail);
   }
 }
 
+function renderTodoDetail() {
+  const box = document.getElementById('tdDetail');
+  const td = ((currentUser && currentUser.todos) || []).find(t => t.id === tdSel);
+  box.hidden = !td && tdNarrow.matches && ((currentUser.todos || []).some(t => !t.completed));
+  if (!td) {
+    const any = (currentUser.todos || []).length;
+    box.dataset.c = 'supervisor';
+    box.innerHTML = `<div class="td-empty"><img src="static/assets/advisors/supervisor.webp" alt="" />
+      <h2>${any ? '全部做完了！' : '還沒有待辦'}</h2>
+      <p>${any ? '該辦的都辦好了，可以安心準備開店。' : '問問總顧問，他會告訴你第一步要做什麼。'}</p>
+      ${any ? '<button type="button" class="td-link" onclick="window.print()">列印這份清單</button>' : `<button type="button" class="td-done" onclick="switchWorkspacePage('advisor');selectAdvisor('supervisor',true)">問總顧問</button>`}</div>`;
+    return;
+  }
+  const g = tdGuide(td);
+  const id = esc(td.id);
+  const adv = ADVISORS[g.adv];
+  const pf = tdProof[td.id];
+  const step = td.step || 0;
+  box.dataset.c = g.adv;
+
+  const head = `
+    <img class="td-hero" src="static/assets/advisors/${g.adv}.webp" alt="" />
+    <h2 class="td-title">${esc(g.t)}</h2>
+    ${g.why && !td.completed ? `<p class="td-why">${esc(g.why)}</p>` : ''}`;
+  const more = `
+    <details class="td-more"><summary>詳細說明</summary>
+      <p>${esc(g.full)}</p>
+      <p>${td.agency ? `主管單位：${esc(td.agency)}<br>` : ''}${td.due_date ? `期限：${esc(td.due_date)}` : ''}${td.postponed_count ? `（延後過 ${td.postponed_count} 次）` : ''}</p>
+      ${g.url ? `<a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(td.source_label || '官方網站')} ↗</a>` : ''}
+    </details>`;
+
+  if (td.completed) {
+    box.innerHTML = `${head}
+      <div class="td-finished"><span>✓</span><div><b>這件完成了</b>${td.completed_at ? `<small>${esc(td.completed_at)}</small>` : ''}</div></div>
+      ${td.proof_image_preview ? `<img class="td-proof-img" src="${esc(td.proof_image_preview)}" alt="上傳的證明" />` : ''}
+      ${td.proof_filename || td.proof_note ? `<p class="td-proof">${esc([td.proof_filename, td.proof_note].filter(Boolean).join('　'))}</p>` : ''}
+      ${more}
+      <div class="td-foot"><button type="button" onclick="undoCompleteTodo('${id}')">改回未完成</button></div>`;
+    return;
+  }
+
+  const s1Done = step >= 2 || !!pf;
+  const s2Done = !!pf && !pf.reviewing;
+  const cls = [s1Done ? 'ok' : 'now', s2Done ? 'ok' : s1Done ? 'now' : '', s1Done && (s2Done || !g.doc) ? 'now' : ''];
+  const num = i => `<span class="td-num">${cls[i] === 'ok' ? '✓' : i + 1}</span>`;
+
+  const act1 = g.ask
+    ? `<button type="button" class="td-link" onclick="tdAsk('${id}')">找${esc(adv.name)}顧問</button>`
+    : g.link ? `<a class="td-link" href="${esc(g.url)}" target="_blank" rel="noopener" onclick="tdSetStep('${id}', Math.max(1, ${step}))">${esc(g.link)} ↗</a>` : '';
+  const next1 = s1Done ? (pf ? '' : `<button type="button" class="td-text" onclick="tdSetStep('${id}', 1)">還沒做完</button>`)
+    : `<button type="button" class="td-text" onclick="tdSetStep('${id}', 2)">這步好了 ✓</button>`;
+
+  let act2 = '';
+  if (g.doc) {
+    act2 = `
+      <label class="td-drop${pf ? ' has' : ''}">
+        ${pf && pf.dataUrl && pf.type.startsWith('image/') ? `<img src="${pf.dataUrl}" alt="" />` : '<svg class="icon" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.5"/></svg>'}
+        <span>${pf ? esc(pf.name) : '點一下上傳照片'}${pf ? '<small>點一下可以換一張</small>' : ''}</span>
+        <input type="file" accept="image/*,.pdf" onchange="tdPickFile('${id}', this)" />
+      </label>
+      ${pf ? `<div class="td-review">${pf.reviewing ? '<div class="td-rev-line">AI 正在幫你檢查…</div>' : tdReviewHtml(td.id)}</div>
+        <input class="td-note" id="tdNote" value="${esc(pf.note || '')}" placeholder="${esc(getTodoNotePlaceholder(td.title))}" oninput="tdProof['${id}'].note=this.value" aria-label="字號或備註" />` : ''}`;
+  }
+
+  box.innerHTML = `${head}
+    <ol class="td-steps">
+      <li class="${cls[0]}">${num(0)}<div><b>${esc(g.s1)}</b><div class="td-acts">${act1}${next1}</div></div></li>
+      <li class="${cls[1]}">${num(1)}<div><b>${esc(g.s2)}</b>${act2}</div></li>
+      <li class="${cls[2]}">${num(2)}<div><button type="button" class="td-done" onclick="verifyCompleteTodo('${id}', this)">我完成了</button></div></li>
+    </ol>
+    ${more}
+    <div class="td-foot">
+      <button type="button" onclick="snoozeTodo3Days('${id}')">延後 3 天</button>
+      <button type="button" onclick="tdAsk('${id}')">問${esc(adv.title.replace('試算顧問', '顧問').replace('登記顧問', '顧問').replace('合規顧問', '顧問').replace('品牌行銷', '行銷'))}</button>
+    </div>`;
+}
+
+function tdSelect(id) {
+  tdSel = tdNarrow.matches && tdSel === id ? null : id;
+  renderTodosPage();
+  const d = document.getElementById('tdDetail');
+  d.scrollTop = 0;
+  if (tdNarrow.matches && tdSel) document.querySelector('.td-item.on')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function tdSetStep(id, step) {
+  const td = currentUser.todos.find(t => t.id === id);
+  if (!td) return;
+  td.step = step;
+  renderTodosPage();
+  try {
+    const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/step`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ step }),
+    });
+    if (!res.ok) throw new Error();
+  } catch (e) { showToast('進度沒有存到，請稍後再試'); }
+}
+
+// 帶著這件事去問負責的顧問
+function tdAsk(id) {
+  const td = currentUser.todos.find(t => t.id === id);
+  const g = tdGuide(td);
+  if (!(td.step > 0)) tdSetStep(id, 1);
+  switchWorkspacePage('advisor');
+  selectAdvisor(g.adv);
+  usePromptStarter(g.ask ? g.full : `「${g.full}」這件事我該怎麼做？要準備什麼、去哪裡辦？`);
+  handleChatSubmit();
+}
+
+async function tdPickFile(id, input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!/^image\//.test(file.type) && !/pdf$/i.test(file.type || file.name)) { showToast('只能上傳照片或 PDF'); return; }
+  if (file.size > 6 * 1024 * 1024) { showToast('檔案太大了，請選 6MB 以下的'); return; }
+  let dataUrl;
+  try {
+    dataUrl = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+  } catch (e) { showToast('檔案讀不到，請再選一次'); return; }
+  const type = file.type || 'application/pdf';
+  const pf = tdProof[id] = { name: file.name, type, dataUrl, reviewing: true, note: (tdProof[id] || {}).note || '' };
+  delete todoAiReviews[id];
+  await Promise.all([tdSetStep(id, 2), tdReview(id, pf)]);
+}
+
+async function tdReview(id, pf) {
+  try {
+    const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/review`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file_base64: String(pf.dataUrl).split(',')[1] || '', file_mime: pf.type, filename: pf.name, proof_note: pf.note }),
+    });
+    if (!res.ok) throw new Error();
+    const rev = (await res.json()).review;
+    if (tdProof[id] !== pf) return;
+    todoAiReviews[id] = rev;
+    if (rev && rev.extracted_note && !pf.note) pf.note = rev.extracted_note;
+  } catch (e) {
+    if (tdProof[id] !== pf) return;
+    todoAiReviews[id] = null;
+  }
+  pf.reviewing = false;
+  if (tdSel === id) renderTodosPage();
+}
+
+function tdReviewHtml(id) {
+  const rev = todoAiReviews[id];
+  if (!rev) return '<div class="td-rev-line">AI 這次沒有檢查到，還是可以直接按「我完成了」。</div>';
+  if (rev.reviewed === false) return '<div class="td-rev-line">檔案收到了。AI 檢查還沒啟用，請自己再看一眼就好。</div>';
+  const c = rev.passed ? 'ok' : rev.verdict === '憑證不符' ? 'bad' : 'warn';
+  const t = rev.passed ? '✓ AI 看過了，沒問題' : c === 'bad' ? 'AI 覺得這份可能不對' : 'AI 看過了，有地方要再確認';
+  return `<details class="td-rev ${c}"><summary>${t}</summary>${buildAiReviewHtml(rev)}</details>`;
+}
+
+// 組員版：AI 審閱核銷憑證（依待辦主題給不同的輸入提示）
+const todoAiReviews = {};
+function getTodoNotePlaceholder(title) {
+  const t = title || '';
+  if (/合約|租約|報價單|著作權|契約/.test(t)) return '選填：輸入合約版本或備註（上傳圖片／PDF 可先請 AI 審閱條款）';
+  if (/食品業者登錄|非登不可/.test(t)) return '輸入食品業者登錄字號（如 F-123456789-00000-0）';
+  if (/攤販|營業許可/.test(t)) return '輸入攤販許可證字號或攤位編號';
+  if (/責任險|保險|保單/.test(t)) return '輸入保單編號或保險有效期間';
+  if (/健康檢查/.test(t)) return '輸入體檢日期或醫院名稱';
+  if (/消防|瓦斯|滅火/.test(t)) return '輸入鋼瓶檢驗期限或消防檢修申報日期';
+  if (/標示|過敏原|價目/.test(t)) return '選填：上傳價目牌或標示樣張供 AI 檢核';
+  if (/稅籍|營業登記|商業登記|統編/.test(t)) return '輸入統一編號或國稅局核准文號';
+  if (/踩點|試做|損益/.test(t)) return '選填：寫下觀察或試算重點';
+  return '輸入核准字號、收據編號或備註（選填）';
+}
 function buildAiReviewHtml(rev) {
   if (!rev) return '';
   const stateCls = rev.passed ? 'ok' : (rev.verdict === '憑證不符' ? 'danger' : 'warn');
@@ -976,99 +1631,36 @@ function buildAiReviewHtml(rev) {
     </div>
   `;
 }
-
-async function reviewTodoProofWithAI(todoId) {
-  const fileEl = document.getElementById(`proofFile_${todoId}`);
-  const noteEl = document.getElementById(`proofNote_${todoId}`);
-  const box = document.getElementById(`aiReviewBox_${todoId}`);
-  const btn = document.getElementById(`btnReview_${todoId}`);
-  const file = fileEl && fileEl.files && fileEl.files[0];
-
-  if (!file) {
-    showToast('請先點「選擇憑證／合約檔案」上傳圖片或 PDF');
-    return;
-  }
-  if (file.size > 6 * 1024 * 1024) {
-    showToast('檔案超過 6MB，請壓縮後再交由 AI 審閱');
-    return;
-  }
-
-  const origHtml = btn ? btn.innerHTML : '';
-  if (btn) { btn.disabled = true; btn.textContent = 'AI 讀檔審閱中...'; }
-  if (box) {
-    box.innerHTML = '<div class="ai-rev-card warn"><div class="ai-rev-sum">AI 正在讀取檔案內容並比對必備欄位與條款，請稍候...</div></div>';
-  }
-
+async function verifyCompleteTodo(todoId, btn) {
+  if (btn) btn.disabled = true;
+  const pf = tdProof[todoId] || {};
   try {
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = ev => resolve(ev.target.result);
-      reader.onerror = () => reject(new Error('讀取檔案失敗'));
-      reader.readAsDataURL(file);
-    });
-    const base64 = String(dataUrl).split(',')[1] || '';
-    const mime = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
-
-    const res = await fetch(`/api/v1/todos/${todoId}/review`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        file_base64: base64,
-        file_mime: mime,
-        filename: file.name,
-        proof_note: noteEl ? noteEl.value.trim() : '',
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || '審閱失敗');
-    const rev = data.review;
-    todoAiReviews[todoId] = rev;
-    if (box) box.innerHTML = buildAiReviewHtml(rev);
-    if (rev.extracted_note && noteEl && !noteEl.value.trim()) {
-      noteEl.value = rev.extracted_note;
-    }
-    showToast(rev.passed ? 'AI 審閱通過！可直接點擊「上傳核銷並更新地圖」' : `AI 審閱完成：${rev.verdict}`);
-  } catch (err) {
-    if (box) box.innerHTML = `<div class="ai-rev-card danger"><div class="ai-rev-sum">審閱失敗：${esc(err.message || '請稍後再試')}</div></div>`;
-  } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
-  }
-}
-
-async function verifyCompleteTodo(todoId) {
-  const fileEl = document.getElementById(`proofFile_${todoId}`);
-  const noteEl = document.getElementById(`proofNote_${todoId}`);
-  const note = noteEl ? noteEl.value.trim() : '';
-  const file = fileEl && fileEl.files && fileEl.files[0];
-
-  const sendCompletion = async (filename, previewData) => {
-    const res = await fetch(`/api/v1/todos/${todoId}/complete`, {
+    const res = await fetch(`api/v1/todos/${encodeURIComponent(todoId)}/complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         completed: true,
-        proof_filename: filename,
-        proof_note: note,
-        proof_image_preview: previewData,
+        proof_filename: pf.name || '',
+        proof_note: (pf.note || '').trim(),
+        proof_image_preview: pf.type && pf.type.startsWith('image/') ? pf.dataUrl : '',
       }),
     });
-    const data = await res.json();
-    currentUser = data.user;
+    if (!res.ok) throw new Error();
+    currentUser = (await res.json()).user;
+    delete tdProof[todoId];
+    tdSel = null; // 自動跳到下一件
     refreshWorkspaceUI();
-    showToast('憑證核銷完成！總顧問已更新你的下一步導航');
-  };
-
-  if (file && file.type.startsWith('image/')) {
-    const reader = new FileReader();
-    reader.onload = ev => sendCompletion(file.name, ev.target.result);
-    reader.readAsDataURL(file);
-  } else {
-    await sendCompletion(file ? file.name : '', '');
+    const g = tdGroups();
+    const next = g.doing[0] || g.todo[0];
+    showToast(next ? `完成了！下一件：${tdGuide(next).t}` : '太棒了，全部做完了！');
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    showToast('沒有存到，請再按一次');
   }
 }
 
 async function undoCompleteTodo(todoId) {
-  const res = await fetch(`/api/v1/todos/${todoId}/complete`, {
+  const res = await fetch(`api/v1/todos/${todoId}/complete`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ completed: false }),
@@ -1079,54 +1671,11 @@ async function undoCompleteTodo(todoId) {
 }
 
 async function snoozeTodo3Days(todoId) {
-  const res = await fetch(`/api/v1/todos/${todoId}/postpone`, { method: 'POST' });
+  const res = await fetch(`api/v1/todos/${todoId}/postpone`, { method: 'POST' });
   const data = await res.json();
   currentUser = data.user;
   refreshWorkspaceUI();
-  showToast('已將期限順延 3 天，系統將於期限前持續推播追蹤');
-}
-
-async function sendPushReminder(todoId, channel) {
-  const res = await fetch(`/api/v1/todos/${todoId}/notify`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ channel }),
-  });
-  const data = await res.json();
-  currentUser = data.user;
-  renderPushPhoneLogs();
-  showToast(`已發送 ${channel} 到期前推播通知`);
-}
-
-function renderPushPhoneLogs() {
-  const box = document.getElementById('pushPhoneBody');
-  const logs = (currentUser && currentUser.push_logs) || [];
-  if (!logs.length) {
-    box.innerHTML = `
-      <div class="line-card">
-        <div style="font-weight:700;color:#059669;margin-bottom:4px;">自動推播排程待命中</div>
-        <div style="color:var(--text-secondary);">凡距離到期日 7 天內之必辦事項，系統將自動發送申辦入口與罰則提醒通知。</div>
-      </div>
-    `;
-    return;
-  }
-
-  box.innerHTML = logs.map(item => `
-    <div class="line-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <span class="badge ${item.channel === 'LINE' ? 'badge-emerald' : 'badge-brand'}">${esc(item.channel)} 推播通知</span>
-        <span class="num" style="font-size:11px;color:var(--text-muted);">${esc(item.time)}</span>
-      </div>
-      <div style="font-weight:700;margin-bottom:4px;">期限前提醒：${esc(item.title)}</div>
-      <div style="font-size:12px;color:var(--text-secondary);">
-        主管機關：${esc(item.agency)}<br/>
-        法定／建議期限：<strong class="num">${esc(item.due_date)}</strong>
-      </div>
-      <div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border);font-size:11.5px;color:var(--brand);font-weight:600;">
-        完成後請回工作區上傳核准函核銷；若尚在辦理中可點選順延 3 天。
-      </div>
-    </div>
-  `).join('');
+  showToast('已延後 3 天');
 }
 
 // ==================== 新增自訂待辦 & AI 引擎設定 Modals ====================
@@ -1143,9 +1692,9 @@ async function submitCustomTodo() {
   if (!title) return showToast('請輸入待辦事項名稱');
   const category = document.getElementById('customTodoCategory').value;
   const due_days = Number(document.getElementById('customTodoDays').value) || 7;
-  const agency = document.getElementById('customTodoAgency').value.trim() || '創業者自主排程';
+  const agency = document.getElementById('customTodoAgency').value.trim() || '自己安排';
 
-  const res = await fetch('/api/v1/todos', {
+  const res = await fetch('api/v1/todos', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ title, category, agency, due_days }),
@@ -1155,8 +1704,9 @@ async function submitCustomTodo() {
   document.getElementById('customTodoTitle').value = '';
   document.getElementById('customTodoAgency').value = '';
   closeModal('modalAddTodo');
+  tdSel = ((data.user.todos || [])[0] || {}).id || null;
   refreshWorkspaceUI();
-  showToast('已新增至行動清單');
+  showToast('已加到待辦清單');
 }
 
 function openEngineModal() {
@@ -1167,6 +1717,57 @@ function openEngineModal() {
   document.getElementById('modalEngine').classList.add('open');
 }
 
+// ==================== 法規資料庫：每週自動更新的狀態 ====================
+let kbTimer = null;
+function closeKbModal() { clearTimeout(kbTimer); closeModal('modalKb'); }
+
+async function openKbModal() {
+  closeModal('modalEngine');
+  document.getElementById('modalKb').classList.add('open');
+  await renderKb();
+}
+
+async function renderKb() {
+  clearTimeout(kbTimer);
+  const box = document.getElementById('kbBody');
+  let s;
+  try {
+    const res = await fetch('api/v1/kb/status');
+    if (!res.ok) throw new Error();
+    s = await res.json();
+  } catch { box.innerHTML = '<p class="kb-note">讀不到資料庫狀態，請重新整理頁面再試。</p>'; return; }
+  const when = t => t ? t.slice(5, 16).replace('-', '/').replace('T', ' ') : '還沒檢查過';
+  const bad = s.docs.filter(d => d.verify === 'changing' || d.verify === 'stale' || (d.reason && d.stage));
+  const ok = s.docs.filter(d => d.verify === 'ok' && !bad.includes(d));
+  const exp = s.docs.filter(d => d.verify === 'experience');
+  const row = d => `<li><div><b>${esc(d.title)}</b><span class="kb-tag" data-v="${esc(d.verify)}">${esc(d.verify_text)}</span>
+    ${d.reason ? `<small>${esc(d.reason)}</small>` : ''}${d.locked ? '<small>已改回舊版，這一筆不會再自動更新</small>' : ''}</div>
+    <div class="kb-acts"><a href="${esc(d.url)}" target="_blank" rel="noopener">看原文</a>
+    ${d.can_restore ? `<button type="button" onclick="kbRestore('${esc(d.id)}')">改回舊版</button>` : ''}</div></li>`;
+  const sec = (name, list, open) => list.length ? `<details ${open ? 'open' : ''}><summary>${name} ${list.length} 筆</summary><ul>${list.map(row).join('')}</ul></details>` : '';
+  box.innerHTML = `
+    <div class="kb-top"><div><b>上次檢查</b>${esc(when(s.last_sweep))}</div><div><b>下次檢查</b>${esc(when(s.next_sweep))}</div></div>
+    ${s.ai_ready ? '' : '<p class="kb-note">AI 還沒啟用：現在能發現官方有改，但不會自動改內容。</p>'}
+    ${s.held ? `<p class="kb-note">有 ${s.held} 筆同時變動，可能是官網改版，先暫停了。<button type="button" onclick="kbPost('resume')">確認過了，繼續查</button></p>` : ''}
+    ${sec('需要注意', bad, true)}${sec('查證過', ok, !bad.length)}${sec('經驗建議', exp, false)}
+    ${s.log.length ? `<details><summary>最近紀錄</summary><ul class="kb-log">${s.log.map(l => `<li><time>${esc(when(l.at))}</time>${l.title ? `<b>${esc(l.title)}</b>` : ''}${esc(l.msg)}</li>`).join('')}</ul></details>` : ''}`;
+  const btn = document.getElementById('kbCheckBtn');
+  btn.disabled = s.running;
+  btn.textContent = s.running ? '檢查中…' : '現在檢查';
+  if (s.running) kbTimer = setTimeout(renderKb, 3000);
+}
+
+async function kbPost(path) {
+  const res = await fetch('api/v1/kb/' + path, { method: 'POST' });
+  if (!res.ok) { showToast(((await res.json().catch(() => ({}))).detail) || '沒有成功，請再試一次'); return; }
+  if (path === 'check') showToast('開始檢查，大約一分鐘');
+  setTimeout(renderKb, 600);
+}
+
+function kbRestore(id) {
+  if (confirm('要改回舊版嗎？這一筆之後不會再自動更新。')) kbPost(id + '/restore');
+}
+
 function toggleEngineInputs() {
   const p = document.getElementById('engProviderSelect').value;
   document.getElementById('engGeminiGroup').style.display = p === 'gemini' ? 'flex' : 'none';
@@ -1174,6 +1775,9 @@ function toggleEngineInputs() {
   if (p === 'aup_vllm') {
     document.getElementById('engAupUrl').value = 'http://localhost:8001/v1';
     document.getElementById('engAupModel').value = 'Qwen/Qwen2.5-7B-Instruct';
+  } else if (p === 'aup_tuned') {
+    document.getElementById('engAupUrl').value = 'http://localhost:8001/v1';
+    document.getElementById('engAupModel').value = 'startup-compass-8b';
   } else if (p === 'aup_ollama') {
     document.getElementById('engAupUrl').value = 'http://localhost:11434/v1';
     document.getElementById('engAupModel').value = 'qwen2.5:7b';
@@ -1182,7 +1786,7 @@ function toggleEngineInputs() {
 
 async function saveEngineConfig() {
   const provider = document.getElementById('engProviderSelect').value;
-  const res = await fetch('/api/v1/config', {
+  const res = await fetch('api/v1/config', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -1199,396 +1803,650 @@ async function saveEngineConfig() {
   showToast(`已套用推論引擎：${appEngine.display_name}`);
 }
 
+bootApp();
 
-// ==================== 營業場地與文件檢核 ====================
-let docRefreshTimer = null;
-
-function getHeldDocs() {
-  return Array.from(wzHeld);
-}
-
-async function fetchDocCheck(heldDocs) {
-  const res = await fetch('/api/v1/compliance/check', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      venue_type: document.getElementById('obVenue').value,
-      industry: document.getElementById('obIndustry').value.trim(),
-      held_docs: heldDocs,
-      expected_monthly_revenue: Number(document.getElementById('obRevenue').value) || 0,
-    }),
-  });
-  return res.json();
-}
-
-// heldOverride: 傳入陣列則以該清單為已勾選；未傳入則保留目前勾選
-function refreshDocChecklist(heldOverride) {
-  clearTimeout(docRefreshTimer);
-  docRefreshTimer = setTimeout(async () => {
-    const box = document.getElementById('obDocChecklist');
-    if (!box) return;
-    const held = Array.isArray(heldOverride) ? heldOverride : getHeldDocs();
-    wzHeld = new Set(held);
-    try {
-      const data = await fetchDocCheck(held);
-      box.innerHTML = (data.items || []).map(it => `
-        <label class="doc-check-item ${it.held ? 'held' : ''}">
-          <input type="checkbox" value="${esc(it.id)}" ${it.held ? 'checked' : ''} onchange="onDocToggle()" />
-          <span style="flex:1;">
-            ${esc(it.label)}
-            <small>${esc(it.agency)}・${esc(it.law)}</small>
-            <input type="text" class="doc-proof-input" data-doc-id="${esc(it.id)}" placeholder="選填：輸入登錄字號、保單編號或備註（填寫即自動勾選）" oninput="onDocProofInput(this)" onclick="event.stopPropagation()" />
-          </span>
-        </label>
-      `).join('') || '<div style="font-size:13px;color:var(--text-muted);">此產業與場地組合暫無強制性證明文件需檢核。</div>';
-      renderDocWarning(data, document.getElementById('obDocWarning'), false);
-    } catch (err) { /* 離線時略過 */ }
-  }, 150);
-}
-
-function onDocProofInput(inputEl) {
-  const label = inputEl.closest('.doc-check-item');
-  const cb = label && label.querySelector('input[type=checkbox]');
-  if (cb && inputEl.value.trim().length > 0 && !cb.checked) {
-    cb.checked = true;
-    onDocToggle();
-  }
-}
-
-async function onDocToggle() {
-  const held = getHeldDocs();
-  document.querySelectorAll('#obDocChecklist .doc-check-item').forEach(l => {
-    l.classList.toggle('held', l.querySelector('input').checked);
-  });
-  try {
-    renderDocWarning(await fetchDocCheck(held), document.getElementById('obDocWarning'), false);
-  } catch (err) { /* ignore */ }
-}
-
-function renderDocWarning(data, container, compact) {
-  if (!container) return;
-  if (!data || !data.total) { container.innerHTML = ''; return; }
-  const missing = data.missing || [];
-  if (!missing.length) {
-    container.innerHTML = `<div class="doc-warn-card ok"><div class="doc-warn-head"><span>文件齊備：${data.total} / ${data.total} 項皆已備妥</span><span class="badge badge-emerald">合規準備完成</span></div></div>`;
-    return;
-  }
-  const items = missing.map(m => `
-    <div class="doc-warn-item">
-      <strong>缺少：${esc(m.label)}</strong>
-      <div class="pen">未辦理後果：${esc(m.penalty)}</div>
-      <div class="src">${esc(m.agency)}・${esc(m.law)}・<a href="${esc(m.url)}" target="_blank" rel="noopener">官方出處 ↗</a></div>
-    </div>
-  `).join('');
-  container.innerHTML = `
-    <div class="doc-warn-card ${data.level === 'danger' ? 'danger' : 'warn'}" ${compact ? 'style="margin-bottom:16px;"' : ''}>
-      <div class="doc-warn-head">
-        <span>⚠ 文件缺漏警示：尚缺 ${missing.length} 項（已備 ${data.held_count} / ${data.total}，${data.readiness_pct}%）</span>
-        <span class="badge ${data.level === 'danger' ? 'badge-crimson' : 'badge-amber'}">${esc(data.venue_type || '')}</span>
-      </div>
-      <div style="font-size:12.5px;color:var(--text-secondary);">開賣前請優先補齊，以下為未辦理可能面臨的處罰或風險：</div>
-      ${items}
-    </div>`;
-}
-
-// ==================== 逐題問答精靈（取代一次性長表單） ====================
-var wzStep = 0;
-var wzPreset = null;
-var wzDone = false;
-var wzHeld = new Set();
-var wzUnsure = new Set();
-var wzDocItems = [];
-
-const WZ_PRESET_FIELD_MAP = {
-  obBudget: 'budget',
-  obFixed: 'fixed',
-  obPrice: 'price',
-  obVarCost: 'varCost',
-  obRevenue: 'revenue',
-  obHours: 'hours',
-};
-
-function getUnsureFieldLabels() {
-  return WZ_STEPS.filter(s => wzUnsure.has(s.key) && s.label).map(s => s.label);
-}
-
-function getPresetRefValue(stepKey) {
-  const preset = INDUSTRY_PRESETS[wzPreset || 'truck'] || INDUSTRY_PRESETS.truck;
-  const field = WZ_PRESET_FIELD_MAP[stepKey];
-  return field && preset ? preset[field] : Number(wzVal(stepKey) || 0);
-}
-
-const WZ_PRESETS = [
-  { key: 'truck', name: '實體餐車與街邊餐車', meta: '市集／路邊擺攤・資料最完整', tag: '完整示範' },
-  { key: 'freelance', name: '個人接案與技能服務', meta: '設計、顧問、教學等勞務', tag: '通用範本' },
-  { key: 'brand', name: '品牌電商與代購貿易', meta: '蝦皮、官網、直播販售', tag: '通用範本' },
-  { key: 'tech', name: '科技新創與合夥團隊', meta: '軟體服務、合夥出資', tag: '通用範本' },
-  { key: 'ig', name: 'IG／網拍小本創業', meta: '社群接單、宅配出貨', tag: '通用範本' },
+// ==================== VIEW 1.5: 新用戶引導問卷（3 段、每段一頁） ====================
+const WELCOME_PAGES = [
+  {
+    intro: '嗨！我是你的創業總顧問。先花 1 分鐘認識你，我才能幫你排出最適合的創業地圖。',
+    questions: [
+      { key: 'stage', title: '你現在在哪個階段？', type: 'single',
+        options: ['只有想法', '正在籌備（找地點、試做中）', '已經在賣，想做得更穩', '已經在賣，想擴點或轉型'] },
+      { key: 'experience', title: '有餐飲相關經驗嗎？', type: 'single',
+        options: ['完全沒有', '打過工', '當過廚師或店長', '家裡就是做餐飲的'] },
+      { key: 'partner', title: '自己做還是跟人一起？', type: 'single',
+        options: ['自己一個人', '跟家人一起', '跟朋友合夥'] },
+    ],
+  },
+  {
+    intro: '接下來聊聊你的點子。不確定的就選「還不知道」，之後都能改。',
+    questions: [
+      { key: 'sell_mode', title: '想用哪種方式賣？', type: 'single',
+        options: ['開店面', '攤車、夜市、市集', '餐車跑活動', '還沒決定', '其他'],
+        other: { key: 'sell_mode_other', placeholder: '例如：快閃店、外送專門店、在家接單' } },
+      { key: 'food_type', title: '想賣什麼？', type: 'single', required: true,
+        options: ['早午餐', '小吃', '飲料手搖', '咖啡甜點', '便當熱食', '炸物燒烤', '其他'],
+        other: { key: 'idea_text', placeholder: '用一句話說說你的點子，例如「想在夜市賣客家粄條」' } },
+      { key: 'city', title: '在哪個縣市？', type: 'select', placeholder: '請選擇縣市',
+        options: ['臺北市', '新北市', '基隆市', '桃園市', '新竹市', '新竹縣', '苗栗縣', '臺中市',
+          '彰化縣', '南投縣', '雲林縣', '嘉義市', '嘉義縣', '臺南市', '高雄市', '屏東縣',
+          '宜蘭縣', '花蓮縣', '臺東縣', '澎湖縣', '金門縣', '連江縣'] },
+      { key: 'launch_time', title: '預計什麼時候開賣？', type: 'single',
+        options: ['3 個月內', '半年內', '一年內', '還不確定'] },
+      { key: 'budget', title: '大概準備多少錢？', type: 'single',
+        options: ['10 萬以下', '10～30 萬', '30～100 萬', '100 萬以上', '還不知道'] },
+      { key: 'time_commit', title: '能投入多少時間？', type: 'single',
+        options: ['全職', '下班或週末兼職', '還不確定'] },
+    ],
+  },
+  {
+    intro: '最後一段！告訴我你最需要什麼幫忙，我會把它們排在儀表板最前面。',
+    questions: [
+      { key: 'worries', title: '你最擔心什麼？', type: 'multi',
+        options: ['錢不夠', '不知道要辦哪些證照', '怕被罰', '找不到好地點', '沒客人', '算不清楚會不會賺', '一個人忙不過來', '其他'],
+        other: { key: 'worries_other', placeholder: '還有什麼擔心？直接寫下來' } },
+      { key: 'priorities', title: '最想先搞定什麼？', type: 'multi', max: 3,
+        options: ['點子可不可行', '成本和定價', '證照登記', '稅和發票', '地點和租店面', '品牌行銷', '補助貸款', '找真人顧問', '其他'],
+        other: { key: 'priorities_other', placeholder: '最想先搞定的事，例如：找供應商' } },
+      { key: 'reminder', title: '要怎麼提醒你待辦？', type: 'single',
+        options: ['LINE', 'Email', '先不用'] },
+      { key: 'source', title: '怎麼知道我們的？', type: 'select', optional: true, placeholder: '請選擇（可跳過）',
+        options: ['朋友介紹', 'Facebook 或 Instagram', 'Threads', 'Google 搜尋', '學校或活動', '其他'],
+        other: { key: 'source_other', placeholder: '從哪裡知道的？' } },
+      { key: 'nickname', title: '最後，我要怎麼稱呼你？', type: 'text',
+        placeholder: '例如：小美' },
+    ],
+  },
 ];
 
-const WZ_VENUE_HINTS = {
-  '移動餐車／路邊流動攤': '開餐車或推攤車到不同地點販售',
-  '市集／商圈固定攤位': '在市集、夜市或商圈有固定攤位',
-  '百貨／商場快閃櫃': '在百貨或商場短期設櫃',
-  '有門市的實體店面（一樓／街邊店）': '有自己租下的店面',
-  '居家工作室／無內用備料': '在家製作或工作，網路接單',
-};
+let wzPage = 0;
+let wzAnswers = {};
+let wzBusy = false;
 
-const WZ_STEPS = [
-  { key: 'preset', type: 'preset', q: '先選一個最接近你的經營模式', hint: '選完會自動帶入範例數字，後面每一題都可以改。' },
-  { key: 'obBrand', type: 'text', label: '品牌名稱', q: '你的品牌或店名叫什麼？', hint: '還沒想好也沒關係，先填暫定名稱。', placeholder: '例如：山霧茶研行動吧' },
-  { key: 'obIndustry', type: 'text', label: '產業', q: '用一句話描述你賣什麼？', hint: '系統會用它判斷適用的食安與稅務規範。', placeholder: '例如：餐飲（實體餐車）',
-    suggestions: ['餐飲（實體餐車與街邊餐車）', '餐飲烘焙（手作甜點）', '服飾選物電商', '個人設計接案', '軟體服務'] },
-  { key: 'obVenue', type: 'choice', label: '營業場地', q: '你主要在哪裡營業？', hint: '不同場地的稅籍、食安與路權規範差異很大。', hints: WZ_VENUE_HINTS },
-  { key: 'obCity', type: 'choice', label: '縣市', q: '在哪個縣市營運？', hint: '全台 22 縣市，由北到南排列，用來配對地方青創補助與資源。', compact: true },
-  { key: 'obChannel', type: 'text', label: '販售與收款', q: '主要怎麼賣、怎麼收款？', hint: '可以點下方建議快速填入。', placeholder: '例如：週末市集＋外送平台',
-    suggestions: ['週末市集展攤＋外送平台', 'IG 私訊接單＋匯款', '蝦皮賣場', '實體店面現場收款', '企業專案合約'] },
-  { key: 'obStage', type: 'choice', label: '創業階段', q: '目前進行到哪個階段？', hint: '' },
-  { key: 'obBudget', type: 'number', label: '啟動預算', q: '啟動總預算大約多少？', unit: 'NT$', hint: '設備、裝修、首批備料等一次性支出。', min: 1 },
-  { key: 'obFixed', type: 'number', label: '每月固定成本', q: '每個月固定要付的成本大約多少？', unit: 'NT$／月', hint: '租金、攤位費、車貸、水電雜支等，不論賣多少都要付的錢。', min: 0 },
-  { key: 'obPrice', type: 'number', label: '客單價', q: '平均一位客人花多少錢？', unit: 'NT$', hint: '也就是客單價。', min: 1 },
-  { key: 'obVarCost', type: 'number', label: '每單變動成本', q: '每賣出一單，原料加包材大約多少錢？', unit: 'NT$', hint: '賣越多、花越多的那部分成本。', min: 0 },
-  { key: 'obRevenue', type: 'number', label: '預估月營收', q: '開賣初期，你預估每月營收多少？', unit: 'NT$／月', hint: '也會用來判斷是否達到營業稅起徵點。', min: 1 },
-  { key: 'obHours', type: 'number', label: '每週工時', q: '每週大約投入多少小時？', unit: '小時／週', hint: '包含備料、移動、擺攤、收攤與客服時間。', min: 1, max: 120 },
-  { key: 'docs', type: 'docs', label: '已備文件', q: '以下文件你已經備妥哪些？', hint: '勾選已有的項目，系統會標出還缺什麼與未辦理的罰則。都還沒有就直接按「下一題」。' },
-  { key: 'review', type: 'review', q: '最後確認一下你的資料', hint: '點任一列可以回去修改。' },
-];
-
-const WZ_DOCS_INDEX = WZ_STEPS.findIndex(s => s.type === 'docs');
-
-function wzVal(id) { const el = document.getElementById(id); return el ? el.value : ''; }
-function wzSet(id, v) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.value = v;
-  updateLiveObPreview();
+function startWelcome() {
+  wzPage = 0;
+  wzAnswers = {};
+  showRootView('viewWelcome');
+  renderWelcomePage('enter');
 }
 
-function wizardStart() {
-  wzStep = 0;
-  wzDone = false;
-  wzUnsure = new Set();
-  wizardRender();
+function wzHint(q) {
+  if (q.type === 'multi') return q.max ? `可複選，最多 ${q.max} 個` : '可複選';
+  if (q.type === 'text') return '';
+  if (q.optional) return '可跳過';
+  if (q.required) return '必填';
+  return '單選';
 }
 
-function wizardRender() {
-  const box = document.getElementById('obWizard');
-  if (!box) return;
-  const warn = document.getElementById('obDocWarning');
-  if (warn) warn.style.display = (wzDone || wzStep >= WZ_DOCS_INDEX) ? '' : 'none';
+function renderWelcomePage(mode) {
+  const page = WELCOME_PAGES[wzPage];
+  const stage = document.getElementById('wzStage');
+  const blocks = [];
 
-  if (wzDone) {
-    box.innerHTML = `
-      <div class="wz-body" style="text-align:center;padding:30px 10px;">
-        <div style="font-size:40px;">🎉</div>
-        <h2 class="wz-q" style="margin-top:8px;">你的創業地圖已產出！</h2>
-        <p class="wz-hint">總顧問的分析摘要與必辦清單在右側，進入工作區後可追蹤每一項進度。</p>
-        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;">
-          <button type="button" class="btn btn-secondary" onclick="wzDone=false;wzStep=WZ_STEPS.length-1;wizardRender();">回頭修改</button>
-          <button type="button" class="btn btn-primary" onclick="enterWorkspace('dashboard')">進入創業管理工作區 →</button>
-        </div>
-      </div>`;
-    return;
-  }
+  blocks.push(`
+    <div class="wq-block wq-intro">
+      <span class="avatar avatar-mascot"><img src="static/assets/mascot/mascot-idle.webp" alt="總顧問" /></span>
+      <div class="msg-bubble">${esc(page.intro)}</div>
+    </div>`);
 
-  const step = WZ_STEPS[wzStep];
-  const total = WZ_STEPS.length;
-  const pct = Math.round((wzStep / (total - 1)) * 100);
-  let body = '';
+  page.questions.forEach(q => {
+    let body = '';
+    if (q.type === 'text') {
+      body = `<input class="wq-text" data-key="${q.key}" placeholder="${esc(q.placeholder || '')}" value="${esc(wzAnswers[q.key] || '')}" maxlength="20" />`;
+    } else if (q.type === 'select') {
+      const cur = wzAnswers[q.key] || '';
+      body = `<select class="wq-select" data-key="${q.key}" aria-label="${esc(q.title)}" onchange="wzSelect(this)">
+        <option value="">${esc(q.placeholder || '請選擇')}</option>
+        ${q.options.map(opt => `<option value="${esc(opt)}" ${cur === opt ? 'selected' : ''}>${esc(opt)}</option>`).join('')}
+      </select>`;
+    } else {
+      const cur = wzAnswers[q.key];
+      body = `<div class="wq-chips" role="group" aria-label="${esc(q.title)}">` + q.options.map(opt => {
+        const on = q.type === 'multi' ? (cur || []).includes(opt) : cur === opt;
+        return `<button type="button" class="wq-chip ${on ? 'on' : ''}" aria-pressed="${on}" data-key="${q.key}" data-val="${esc(opt)}" onclick="wzPick(this)">${esc(opt)}</button>`;
+      }).join('') + '</div>';
+    }
+    if (q.other) {
+      const show = wzOtherSelected(q);
+      body += `<input class="wq-text wq-other" data-key="${q.other.key}" placeholder="${esc(q.other.placeholder)}" value="${esc(wzAnswers[q.other.key] || '')}" maxlength="40" ${show ? '' : 'hidden'} />`;
+    }
+    const hint = wzHint(q);
+    blocks.push(`
+      <div class="wq-block" data-q="${q.key}">
+        <div class="wq-title">${esc(q.title)}${hint ? `<span class="wq-hint">${hint}</span>` : ''}</div>
+        ${body}
+      </div>`);
+  });
 
-  if (step.type === 'preset') {
-    body = `<div class="wz-options">${WZ_PRESETS.map(p => `
-      <button type="button" class="wz-option ${wzPreset === p.key ? 'selected' : ''}" onclick="wizardPickPreset('${p.key}')">
-        <span class="wz-opt-row"><span>${esc(p.name)}</span><span class="wz-tag ${p.tag === '完整示範' ? 'hot' : ''}">${esc(p.tag)}</span></span>
-        <small>${esc(p.meta)}</small>
-      </button>`).join('')}</div>`;
-  } else if (step.type === 'text') {
-    body = `<input id="wzInput" class="wz-input" type="text" value="${esc(wzVal(step.key))}" placeholder="${esc(step.placeholder || '')}" onkeydown="wizardKey(event)" />
-      ${step.suggestions ? `<div class="wz-chips">${step.suggestions.map(s =>
-        `<button type="button" class="starter-chip" data-v="${esc(s)}" onclick="document.getElementById('wzInput').value=this.dataset.v;document.getElementById('wzInput').focus();">${esc(s)}</button>`).join('')}</div>` : ''}`;
-  } else if (step.type === 'number') {
-    const refVal = getPresetRefValue(step.key);
-    const isUnsure = wzUnsure.has(step.key);
-    body = `<div class="wz-num-wrap">
-        <input id="wzInput" class="wz-input" type="number" inputmode="numeric" min="${step.min ?? 0}" ${step.max ? `max="${step.max}"` : ''} value="${esc(wzVal(step.key))}" onkeydown="wizardKey(event)" oninput="wzUnsure.delete('${step.key}');wzSet('${step.key}', this.value)" />
-        <span class="wz-unit">${esc(step.unit || '')}</span>
-      </div>
-      <button type="button" class="wz-unsure-btn ${isUnsure ? 'selected' : ''}" onclick="wizardMarkUnsure('${step.key}')">
-        <span>還不清楚</span>
-        <small>先用同業參考值（${Number(refVal).toLocaleString()} ${esc(step.unit || '')}）估算並跳下一題</small>
-      </button>`;
-  } else if (step.type === 'choice') {
-    const sel = document.getElementById(step.key);
-    const cur = wzVal(step.key);
-    const opts = Array.from(sel.options).map(o => o.value);
-    body = `<div class="wz-options ${step.compact ? 'compact' : ''}">${opts.map(v => `
-      <button type="button" class="wz-option ${v === cur ? 'selected' : ''}" data-v="${esc(v)}" onclick="wizardPickChoice('${step.key}', this.dataset.v)">
-        <span>${esc(v)}</span>
-        ${step.hints && step.hints[v] ? `<small>${esc(step.hints[v])}</small>` : ''}
-      </button>`).join('')}</div>`;
-  } else if (step.type === 'docs') {
-    const isUnsure = wzUnsure.has('docs');
-    body = `<div id="wzDocs" class="wz-options"><div class="wz-hint">載入適用文件中...</div></div>
-      <button type="button" class="wz-unsure-btn ${isUnsure ? 'selected' : ''}" onclick="wizardMarkUnsure('docs')">
-        <span>還不清楚／目前都還沒有</span>
-        <small>先保留全部必備項目與罰則提醒，之後再逐項補齊</small>
-      </button>`;
-    wizardLoadDocs();
-  } else if (step.type === 'review') {
-    const rows = WZ_STEPS.map((s, i) => {
-      if (!s.label) return '';
-      let v;
-      const unsureTag = wzUnsure.has(s.key) ? '<span class="wz-unsure-badge">還不清楚・參考估算</span>' : '';
-      if (s.type === 'docs') v = wzUnsure.has('docs') ? '尚未確認（先列全部必備文件）' : `已備 ${wzHeld.size} 項`;
-      else if (s.type === 'number') v = `${Number(wzVal(s.key) || 0).toLocaleString()} ${s.unit || ''}`;
-      else v = wzVal(s.key) || '（未填）';
-      return `<div class="wz-review-row" onclick="wzStep=${i};wizardRender();">
-        <span>${esc(s.label)}</span><strong>${unsureTag}${esc(v)}<span class="wz-edit">修改</span></strong></div>`;
-    }).join('');
-    body = `<div>${rows}</div>`;
-  }
+  stage.innerHTML = `<div class="wz-page">${blocks.join('')}</div>`;
+  stage.querySelectorAll('.wq-text').forEach(inp => {
+    inp.addEventListener('input', () => { wzAnswers[inp.dataset.key] = inp.value.trim(); });
+  });
 
-  const isReview = step.type === 'review';
-  box.innerHTML = `
-    <div class="wz-top"><span>第 ${wzStep + 1} / ${total} 題</span><span>${pct}%</span></div>
-    <div class="wz-bar"><div style="width:${pct}%"></div></div>
-    <div class="wz-body" key="${wzStep}">
-      <h2 class="wz-q">${esc(step.q)}</h2>
-      ${step.hint ? `<p class="wz-hint">${esc(step.hint)}</p>` : ''}
-      ${body}
-      <div id="wzError" class="wz-error"></div>
-    </div>
-    <div class="wz-nav">
-      <button type="button" class="btn btn-ghost" ${wzStep === 0 ? 'style="visibility:hidden;"' : ''} onclick="wizardBack()">← 上一題</button>
-      ${isReview
-        ? `<button type="button" id="wzSubmit" class="btn btn-primary" style="min-height:46px;" onclick="wizardSubmit(this)">產出我的創業地圖</button>`
-        : `<button type="button" class="btn btn-primary" onclick="wizardNext()">下一題 →</button>`}
-    </div>`;
+  // 進場：由上方輕輕落下、依序出現
+  stage.querySelectorAll('.wq-block').forEach((b, i) => {
+    b.style.setProperty('--d', `${i * 70}ms`);
+    b.classList.add(mode === 'back' ? 'wq-fadein' : 'wq-enter');
+  });
 
-  const inp = document.getElementById('wzInput');
-  if (inp) { inp.focus(); if (inp.type === 'text') inp.setSelectionRange(inp.value.length, inp.value.length); }
+  document.querySelectorAll('.wz-step').forEach(el => {
+    const n = Number(el.dataset.step);
+    el.classList.toggle('active', n === wzPage + 1);
+    el.classList.toggle('done', n < wzPage + 1);
+  });
+  document.getElementById('wzBack').style.visibility = wzPage === 0 ? 'hidden' : 'visible';
+  document.getElementById('wzNext').textContent = wzPage === WELCOME_PAGES.length - 1 ? '完成，看我的儀表板 →' : '下一頁 →';
+  window.scrollTo({ top: 0 });
 }
 
-function wizardError(msg) {
-  const el = document.getElementById('wzError');
-  if (el) el.textContent = msg;
-}
-
-function wizardKey(e) {
-  if (e.key === 'Enter') { e.preventDefault(); wizardNext(); }
-}
-
-function wizardPickPreset(key) {
-  const idx = WZ_PRESETS.findIndex(p => p.key === key);
-  const hiddenBtn = document.querySelectorAll('.preset-btn')[idx];
-  applyIndustryPreset(key, hiddenBtn);
-  wzHeld = new Set();
-  wzUnsure = new Set();
-  setTimeout(() => { wzStep = 1; wizardRender(); }, 180);
-}
-
-function wizardMarkUnsure(stepKey) {
-  wzUnsure.add(stepKey);
-  if (stepKey === 'docs') {
-    wzHeld = new Set();
-    fetchDocCheck([]).then(d => renderDocWarning(d, document.getElementById('obDocWarning'), false)).catch(() => {});
+function wzPick(btn) {
+  const key = btn.dataset.key;
+  const val = btn.dataset.val;
+  const q = WELCOME_PAGES[wzPage].questions.find(x => x.key === key);
+  if (q.type === 'multi') {
+    const list = wzAnswers[key] || [];
+    if (list.includes(val)) {
+      wzAnswers[key] = list.filter(v => v !== val);
+    } else {
+      if (q.max && list.length >= q.max) {
+        showToast(`最多選 ${q.max} 個，先取消一個再選`);
+        return;
+      }
+      wzAnswers[key] = [...list, val];
+    }
   } else {
-    const refVal = getPresetRefValue(stepKey);
-    wzSet(stepKey, refVal);
+    wzAnswers[key] = wzAnswers[key] === val ? undefined : val;
+    btn.parentElement.querySelectorAll('.wq-chip').forEach(c => {
+      if (c !== btn) { c.classList.remove('on'); c.setAttribute('aria-pressed', 'false'); }
+    });
   }
-  if (wzStep < WZ_STEPS.length - 1) {
-    wzStep += 1;
-    wizardRender();
-  }
+  const on = q.type === 'multi' ? wzAnswers[key].includes(val) : wzAnswers[key] === val;
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', String(on));
+  wzSyncOther(q, val === '其他' && on);
 }
 
-function wizardPickChoice(id, v) {
-  wzSet(id, v);
-  if (id === 'obVenue') wzHeld = new Set();
-  document.querySelectorAll('#obWizard .wz-option').forEach(b => b.classList.toggle('selected', b.dataset.v === v));
-  setTimeout(() => wizardNext(), 180);
+function wzOtherSelected(q) {
+  const cur = wzAnswers[q.key];
+  return Array.isArray(cur) ? cur.includes('其他') : cur === '其他';
 }
 
-function wizardNext() {
-  const step = WZ_STEPS[wzStep];
-  if (step.type === 'preset' && !wzPreset && !wzVal('obBrand').trim()) {
-    wizardError('請先選擇一個經營模式');
-    return;
-  }
-  if (step.type === 'text') {
-    const v = document.getElementById('wzInput').value.trim();
-    if (!v) { wizardError('這一題需要填寫喔'); return; }
-    wzSet(step.key, v);
-    if (step.key === 'obIndustry') wzHeld = new Set();
-  }
-  if (step.type === 'number') {
-    const raw = document.getElementById('wzInput').value;
-    const n = Number(raw);
-    if (raw === '' || Number.isNaN(n)) { wizardError('請輸入數字'); return; }
-    if (n < (step.min ?? 0)) { wizardError(step.min > 0 ? '請輸入大於 0 的數字' : '數字不能是負的'); return; }
-    if (step.max && n > step.max) { wizardError(`請輸入 ${step.max} 以內的數字`); return; }
-    wzSet(step.key, n);
-  }
-  if (wzStep < WZ_STEPS.length - 1) {
-    wzStep += 1;
-    wizardRender();
-  }
+// 選了「其他」才顯示輸入框；剛選到時自動把游標放進去
+function wzSyncOther(q, justPicked) {
+  if (!q.other) return;
+  const box = document.querySelector(`.wq-block[data-q="${q.key}"] .wq-other`);
+  if (!box) return;
+  box.hidden = !wzOtherSelected(q);
+  if (!box.hidden && justPicked) box.focus();
 }
 
-function wizardBack() {
-  if (wzStep > 0) { wzStep -= 1; wizardRender(); }
+function wzSelect(sel) {
+  const key = sel.dataset.key;
+  const q = WELCOME_PAGES[wzPage].questions.find(x => x.key === key);
+  wzAnswers[key] = sel.value || undefined;
+  wzSyncOther(q, sel.value === '其他');
 }
 
-async function wizardLoadDocs() {
-  try {
-    const data = await fetchDocCheck(Array.from(wzHeld));
-    wzDocItems = data.items || [];
-    const validIds = new Set(wzDocItems.map(i => i.id));
-    wzHeld = new Set(Array.from(wzHeld).filter(id => validIds.has(id)));
-    renderDocWarning(data, document.getElementById('obDocWarning'), false);
-    const box = document.getElementById('wzDocs');
-    if (!box) return;
-    if (!wzDocItems.length) {
-      box.innerHTML = '<div class="wz-hint">依你的產業與場地，目前沒有需要檢核的強制文件，直接按「下一題」即可。</div>';
+// 送出前把「其他」換成使用者自己寫的內容
+function wzNormalizedAnswers() {
+  const answers = { ...wzAnswers };
+  WELCOME_PAGES.forEach(page => page.questions.forEach(q => {
+    if (!q.other) return;
+    const text = (answers[q.other.key] || '').trim();
+    const cur = answers[q.key];
+    if (Array.isArray(cur)) {
+      answers[q.key] = cur.flatMap(v => v !== '其他' ? [v] : (text ? [text] : []));
+      delete answers[q.other.key];
+    } else if (cur === '其他') {
+      if (text) answers[q.key] = text; else delete answers[q.key];
+    } else {
+      delete answers[q.other.key];
+    }
+  }));
+  return answers;
+}
+
+function wzValidate() {
+  const page = WELCOME_PAGES[wzPage];
+  for (const q of page.questions) {
+    const missing = !wzAnswers[q.key];
+    const otherEmpty = q.other && wzOtherSelected(q) && !(wzAnswers[q.other.key] || '').trim();
+    if (q.required && (missing || otherEmpty)) {
+      const block = document.querySelector(`.wq-block[data-q="${q.key}"]`);
+      block.classList.remove('wq-shake');
+      void block.offsetWidth;
+      block.classList.add('wq-shake');
+      setTimeout(() => block.classList.remove('wq-shake'), 1600);
+      showToast(otherEmpty ? '選了「其他」的話，用一句話說說你的點子' : '這題要先回答喔');
+      if (otherEmpty) block.querySelector('.wq-other').focus();
+      return false;
+    }
+  }
+  return true;
+}
+
+function wzPrefersReducedMotion() {
+  return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// 離場：下一頁時題目與選項全部往下墜落；上一頁時淡出
+function wzLeave(direction) {
+  return new Promise(resolve => {
+    const blocks = [...document.querySelectorAll('#wzStage .wq-block')];
+    if (wzPrefersReducedMotion() || direction < 0) {
+      document.querySelector('#wzStage .wz-page').classList.add('wz-fadeout');
+      setTimeout(resolve, 260);
       return;
     }
-    box.innerHTML = wzDocItems.map(it => `
-      <button type="button" class="wz-option wz-doc ${wzHeld.has(it.id) ? 'selected' : ''}" data-id="${esc(it.id)}" onclick="wizardToggleDoc(this)">
-        <span class="wz-opt-row"><span>${esc(it.label)}</span><span class="wz-check">${wzHeld.has(it.id) ? '✓' : ''}</span></span>
-        <small>${esc(it.agency)}・${esc(it.law)}</small>
-      </button>`).join('');
-  } catch (err) {
-    const box = document.getElementById('wzDocs');
-    if (box) box.innerHTML = '<div class="wz-hint">文件清單暫時無法載入，可直接按「下一題」。</div>';
+    document.body.classList.add('wz-animating');
+    blocks.reverse().forEach((b, i) => {
+      b.classList.remove('wq-enter', 'wq-fadein');
+      b.style.setProperty('--d', `${i * 55}ms`);
+      b.style.setProperty('--r', `${(Math.random() * 10 - 5).toFixed(1)}deg`);
+      b.classList.add('wq-drop');
+    });
+    setTimeout(() => {
+      document.body.classList.remove('wz-animating');
+      resolve();
+    }, 620 + blocks.length * 55);
+  });
+}
+
+async function wzGo(direction) {
+  if (wzBusy) return;
+  if (direction > 0 && !wzValidate()) return;
+  wzBusy = true;
+  try {
+    await wzLeave(direction);
+    if (direction > 0 && wzPage === WELCOME_PAGES.length - 1) {
+      await submitWelcome();
+      return;
+    }
+    wzPage = Math.max(0, Math.min(WELCOME_PAGES.length - 1, wzPage + direction));
+    renderWelcomePage(direction < 0 ? 'back' : 'enter');
+  } finally {
+    wzBusy = false;
   }
 }
 
-async function wizardToggleDoc(btn) {
-  const id = btn.dataset.id;
-  wzUnsure.delete('docs');
-  if (wzHeld.has(id)) wzHeld.delete(id); else wzHeld.add(id);
-  const on = wzHeld.has(id);
-  btn.classList.toggle('selected', on);
-  btn.querySelector('.wz-check').textContent = on ? '✓' : '';
-  try {
-    renderDocWarning(await fetchDocCheck(Array.from(wzHeld)), document.getElementById('obDocWarning'), false);
-  } catch (err) { /* ignore */ }
-}
+async function submitWelcome() {
+  const stage = document.getElementById('wzStage');
+  document.getElementById('wzBack').style.visibility = 'hidden';
+  document.getElementById('wzNext').style.visibility = 'hidden';
+  stage.innerHTML = `
+    <div class="wz-page wz-loading">
+      <div class="wq-block wq-intro wq-enter">
+        <span class="avatar avatar-mascot"><img src="static/assets/mascot/mascot-idle.webp" alt="總顧問" /></span>
+        <div class="msg-bubble">收到！我正在請成本、財稅、法規、行銷四位專家，依你的回答排出雛形儀表板…</div>
+      </div>
+    </div>`;
 
-async function wizardSubmit(btn) {
-  btn.disabled = true;
-  btn.textContent = '總顧問正在分析，約需 10～20 秒...';
+  const answers = wzNormalizedAnswers();
   try {
-    await handleOnboardingSubmit({ preventDefault() {} });
-    wzDone = true;
-    wizardRender();
-    const panel = document.getElementById('obReportPanel');
-    if (panel && window.innerWidth < 900) panel.scrollIntoView({ behavior: 'smooth' });
+    const res = await fetch('api/v1/welcome', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answers }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    currentUser = data.user;
+    enterWorkspace('dashboard');
+    showToast('雛形儀表板已經準備好了！');
   } catch (err) {
-    btn.disabled = false;
-    btn.textContent = '產出我的創業地圖';
-    showToast('分析失敗，請稍後再試');
+    showToast('整理儀表板時出了點問題，請再按一次完成');
+    wzPage = WELCOME_PAGES.length - 1;
+    renderWelcomePage('back');
+  } finally {
+    document.getElementById('wzBack').style.visibility = '';
+    document.getElementById('wzNext').style.visibility = '';
   }
 }
 
-bootApp();
+// ==================== 儀表板：雛形提示＋最想先搞定的事 ====================
+const PRIORITY_ACTIONS = {
+  '點子可不可行': { desc: '請總顧問評估點子的優勢與最大風險', ask: '幫我評估一下我的點子可不可行，最大的風險是什麼？' },
+  '成本和定價': { desc: '補上客單價與成本，算出損益兩平', run: () => reopenHealthCheck() },
+  '證照登記': { desc: '看開賣前必辦的證照與登記清單', run: () => switchWorkspacePage('todos') },
+  '稅和發票': { desc: '什麼時候要辦稅籍、開發票', ask: '我要不要辦稅籍、開發票？門檻是多少？' },
+  '地點和租店面': { desc: '選地點、簽約前要確認的事', ask: null },
+  '品牌行銷': { desc: '開賣前的社群冷啟動規劃', ask: '開賣前還沒有粉絲，請幫我規劃社群冷啟動排程。' },
+  '補助貸款': { desc: '可以申請的青創補助與貸款', ask: '我可以申請哪些青年創業補助或貸款？' },
+  '找真人顧問': { desc: '免費真人顧問管道與要準備的問題', ask: '我想找真人顧問諮詢，有哪些免費管道？要先準備什麼？' },
+};
+
+function runPriority(label) {
+  const act = PRIORITY_ACTIONS[label] || { ask: `我最想先搞定的是「${label}」，以我的情況應該從哪裡開始？` };
+  if (act.run) { act.run(); return; }
+  let q = act.ask;
+  if (label === '地點和租店面') {
+    const isStall = currentUser && currentUser.profile && currentUser.profile.store_type === '攤車';
+    q = isStall ? '我想在夜市擺攤，要去哪裡申請攤販許可？沒申請直接在路邊擺會怎樣？'
+                : '我看中一間店面想開餐廳，簽租約前要確認哪些事？消防和使用執照要注意什麼？';
+  }
+  openAdvisorDrawer();
+  document.getElementById('chatInput').value = q;
+  handleChatSubmit();
+}
+
+function renderDashboardWelcomeCards() {
+  const roadmap = (currentUser && currentUser.roadmap) || {};
+  const welcome = (currentUser && currentUser.welcome) || {};
+  document.getElementById('dashDraftCard').style.display = roadmap.is_draft ? 'flex' : 'none';
+  const pri = welcome.priorities || [];
+  const card = document.getElementById('dashPriorityCard');
+  if (!pri.length) { card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  document.getElementById('dashPriorityList').innerHTML = pri.map((label, i) => `
+    <button type="button" class="priority-tile" data-label="${esc(label)}" onclick="runPriority(this.dataset.label)">
+      <span class="priority-num">${i + 1}</span>
+      <span>
+        <span class="priority-title">${esc(label)}</span>
+        <span class="priority-desc">${esc((PRIORITY_ACTIONS[label] || {}).desc || '直接問總顧問該從哪裡開始')}</span>
+      </span>
+      <span class="priority-go">→</span>
+    </button>
+  `).join('');
+}
+
+// 點 Demo 捷徑以外的地方就收起來
+document.addEventListener('click', e => {
+  const menu = document.getElementById('demoCornerMenu');
+  if (menu && !menu.hidden && !e.target.closest('.demo-corner')) menu.hidden = true;
+});
+
+// ==================== 創業星圖：5 關破關地圖 ====================
+const SM_STAGES = [
+  { n: 1, key: 'plan',    name: '想清楚', station: '觀測站',   x: 10, y: 74,
+    desc: '先把數字算清楚：客單價、成本、每天要賣幾份才不會虧。這關過了，後面的建議才會準。',
+    tip: '先把 3 個數字算清楚，後面每一關的建議才會準。',
+    ask: '我在「想清楚」這一關，幫我檢查我的定價、成本和每天要賣幾份才會打平，哪裡最該調整？' },
+  { n: 2, key: 'place',   name: '找地點', station: '探勘站',   x: 29, y: 40,
+    desc: '店面看租約和使用執照，攤車看攤位許可和擺攤地點。',
+    tip: '簽約前先查使用執照類組，能不能做餐飲差很多。',
+    ask: '我在「找地點」這一關，以我的店型和縣市，找店面或攤位前要先確認哪些事？' },
+  { n: 3, key: 'permit',  name: '辦證照', station: '指揮中心', x: 48, y: 74,
+    desc: '營業登記、攤販許可、食品業者登錄，這些是開門營業前的基本門票。',
+    tip: '辦證照有先後順序，卡關時直接問我。',
+    ask: '我在「辦證照」這一關，以我的店型和縣市，要辦哪些登記和許可？順序是什麼？' },
+  { n: 4, key: 'inspect', name: '過稽查', station: '防護盾站', x: 67, y: 40,
+    desc: '消防、衛生、環保這三個單位最常來檢查，先自己檢查一遍就不怕。',
+    tip: '稽查最常被抓的是標示和瓦斯，先從這兩個下手。',
+    ask: '我在「過稽查」這一關，消防、衛生、環保稽查最常抽查什麼？我該先準備哪些？' },
+  { n: 5, key: 'launch',  name: '開張',   station: '發射港',   x: 88, y: 74,
+    desc: '開幕預熱、發票稅籍、商標，讓你開得順、賣得久。',
+    tip: '開幕前 2 週開始預熱，稅籍門檻也要記得盯。',
+    ask: '我在「開張」這一關，開幕前要做哪些行銷預熱？稅籍和發票要注意什麼？' },
+];
+
+const SM_RULES = [
+  [5, /稅籍|發票|記帳|帳冊|帳務|行銷|預熱|社群|IG|商標|品牌|開幕|開張|收款|冷啟動/],
+  [2, /租約|租賃|店面|攤位|地點|踩點|商圈|使用執照|房東|擺攤地/],
+  [4, /消防|衛生|環保|油煙|廢水|健康檢查|標示|過敏原|瓦斯|稽查|抽查|滅火/],
+  [1, /成本|損益|定價|試算|預算|毛利|合夥|出資/],
+  [3, /許可|登記|登錄|申請|執照/],
+];
+const SM_CATEGORY_STAGE = { '成本試算': 1, '法規合規': 3, '財稅登記': 5, '品牌行銷': 5 };
+
+let smOpenStage = null;
+let smPrevDone = null;
+let smBubbleTimer = null;
+
+function smStageOf(todo) {
+  const text = `${todo.title || ''} ${todo.category || ''}`;
+  for (const [n, re] of SM_RULES) if (re.test(text)) return n;
+  return SM_CATEGORY_STAGE[todo.category] || 3;
+}
+
+function smComputeStages() {
+  const todos = (currentUser && currentUser.todos) || [];
+  const roadmap = (currentUser && currentUser.roadmap) || {};
+  const p = (currentUser && currentUser.profile) || {};
+  const stages = SM_STAGES.map(s => ({ ...s, todos: [], done: false }));
+  todos.forEach(t => stages[smStageOf(t) - 1].todos.push(t));
+  stages.forEach(s => {
+    s.todos.sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
+    s.total = s.todos.length;
+    s.completed = s.todos.filter(t => t.completed).length;
+    s.pending = s.total - s.completed;
+  });
+  const s1 = stages[0];
+  s1.numbersReady = !!(p.unit_price && p.unit_variable_cost && !roadmap.is_draft);
+  s1.done = s1.numbersReady && s1.pending === 0;
+  stages.slice(1).forEach(s => { s.done = s.total > 0 && s.pending === 0; });
+  let current = 1;
+  if (s1.done) {
+    const next = stages.slice(1).find(s => s.pending > 0);
+    current = next ? next.n : 5;
+  }
+  stages.forEach(s => { s.current = s.n === current; });
+  return stages;
+}
+
+function renderStarMap() {
+  if (!currentUser || !document.getElementById('starMap')) return;
+  const p = currentUser.profile || {};
+  const prog = currentUser.progress || { pct: 0 };
+  const stages = smComputeStages();
+
+  document.getElementById('smTitle').textContent = `${p.brand_name || currentUser.name} 的創業星圖`;
+  const metaBits = [p.city, p.store_type || p.industry, p.food_type].filter(Boolean);
+  document.getElementById('smMeta').textContent = metaBits.join('・') || '第 1 關必過，其他關可以自由進入';
+  document.getElementById('smProgress').textContent = `整體進度 ${prog.pct || 0}%`;
+
+  document.getElementById('smStations').innerHTML = stages.map(s => {
+    const cls = s.current ? 'is-current' : (s.done ? 'is-done' : 'is-dim');
+    let progText;
+    if (s.n === 1 && !s.numbersReady) progText = '先補 3 個數字';
+    else if (s.done) progText = '已過關';
+    else if (!s.total) progText = '尚無待辦';
+    else progText = `${s.completed} / ${s.total}`;
+    if (s.current && !s.done) progText = `目前所在・${progText}`;
+    return `
+      <button type="button" class="sm-station ${cls}${smOpenStage === s.n ? ' is-open' : ''}" style="left:${s.x}%;top:${s.y}%"
+        onclick="openStagePanel(${s.n})" aria-label="第 ${s.n} 關 ${s.name}，${progText}">
+        <span class="sm-st-img"><img src="static/assets/stations/station-${s.n}.webp" alt="" />${s.done ? '<span class="sm-check">✓</span>' : ''}</span>
+        <span class="sm-st-text">
+          <span class="sm-st-num">STAGE 0${s.n}</span>
+          <span class="sm-st-name">${s.name}</span>
+          <span class="sm-st-prog">${esc(progText)}</span>
+        </span>
+      </button>`;
+  }).join('');
+
+  // 本週任務
+  const soon = ((currentUser.todos) || [])
+    .filter(t => !t.completed && typeof t.days_left === 'number' && t.days_left <= 7)
+    .sort((a, b) => a.days_left - b.days_left).slice(0, 3);
+  document.getElementById('smTrackerList').innerHTML = soon.length ? soon.map(t => `
+    <button type="button" class="sm-task" onclick="openStagePanel(${smStageOf(t)})" title="${esc(t.title)}">
+      <span class="sm-days ${t.days_left <= 3 ? 'hot' : ''}">${t.days_left < 0 ? '已逾期' : `剩 ${t.days_left} 天`}</span>
+      <span class="sm-task-title">${esc(t.title)}</span>
+    </button>`).join('') : '<div class="sm-tracker-empty">這週沒有快到期的任務 ✓</div>';
+
+  // 過關偵測 → 吉祥物恭喜
+  const doneNow = stages.filter(s => s.done).map(s => s.n);
+  if (smPrevDone) {
+    const newly = doneNow.find(n => !smPrevDone.includes(n));
+    if (newly) {
+      const next = stages.find(s => s.current && !s.done) || stages.find(s => !s.done && s.total > 0);
+      mascotSay('happy', `第 ${newly} 關「${SM_STAGES[newly - 1].name}」過關！${next ? `下一站：${next.name}` : '全部完成，準備開張！'}`, { autoHide: 6000 });
+    }
+  }
+  smPrevDone = doneNow;
+
+  if (smOpenStage) openStagePanel(smOpenStage, true);
+  smMaybeGreet(stages);
+}
+
+function openStagePanel(n, isRefresh) {
+  const panel = document.getElementById('smPanel');
+  if (!isRefresh && smOpenStage === n && !panel.hidden) { closeStagePanel(); return; }
+  const stages = smComputeStages();
+  const s = stages[n - 1];
+  smOpenStage = n;
+  document.querySelectorAll('.sm-station').forEach((el, i) => el.classList.toggle('is-open', i === n - 1));
+
+  const pending = s.todos.filter(t => !t.completed);
+  const items = s.todos.slice().sort((a, b) => a.completed - b.completed).map(t => `
+    <label class="smp-item ${t.completed ? 'done' : ''}">
+      <input type="checkbox" ${t.completed ? 'checked' : ''} onchange="smToggleTodo('${esc(t.id)}', this.checked)" />
+      <span>
+        <span class="smp-item-title">${esc(t.title)}</span>
+        <span class="smp-item-meta">${esc(t.agency || '')}${!t.completed && typeof t.days_left === 'number' ? `・剩 ${t.days_left} 天` : ''}${t.source_url ? `・<a href="${esc(t.source_url)}" target="_blank" rel="noopener">官方出處 ↗</a>` : ''}</span>
+      </span>
+    </label>`).join('');
+
+  let body = '';
+  if (n === 1 && !s.numbersReady) {
+    body += `<div class="smp-note">損益數字目前是依同類型店家暫估的。補上客單價、成本、每天賣幾份，才能過這一關。</div>`;
+  }
+  body += s.total ? `<div class="smp-list">${items}</div>`
+    : `<div class="smp-empty">這一關還沒有待辦。想知道「${s.name}」要準備什麼，直接問總顧問，它會幫你列出來。</div>`;
+
+  const actions = [];
+  if (n === 1 && !s.numbersReady) actions.push(`<button type="button" class="smp-btn primary" onclick="reopenHealthCheck()">補上我的數字</button>`);
+  if (pending.length) actions.push(`<button type="button" class="smp-btn" onclick="smCompleteStage(${n})">這些我已經辦好了</button>`);
+  actions.push(`<button type="button" class="smp-btn ${actions.length ? '' : 'primary'}" onclick="smAskStage(${n})">問總顧問</button>`);
+
+  // 重畫面板前，先把數字卡片搬回原位，避免被 innerHTML 一起清掉
+  const keepTools = document.getElementById('dashTools');
+  if (keepTools) document.getElementById('dashLegacy').appendChild(keepTools);
+
+  panel.innerHTML = `
+    <div class="smp-head">
+      <div class="smp-title" id="smPanelTitle">第 ${n} 關・${s.name}<span style="font-weight:600;color:#7C8BA8;font-size:12.5px;margin-left:8px;">${s.station}</span></div>
+      <button type="button" class="smp-close" onclick="closeStagePanel()" aria-label="關閉">×</button>
+    </div>
+    <div class="smp-sub">${esc(s.desc)}</div>
+    ${body}
+    <div class="smp-actions">${actions.join('')}</div>
+    ${n === 1 ? '<div class="smp-tools-title">你的數字與定價模擬</div><div id="smToolsSlot"></div>' : ''}`;
+
+  // 第 1 關：把原本的數字卡片和模擬器搬進來
+  if (n === 1 && keepTools) document.getElementById('smToolsSlot').appendChild(keepTools);
+
+  panel.classList.toggle('wide', n === 1);
+  panel.hidden = false;
+  smPlacePanel(s);
+
+  if (!isRefresh) {
+    const seen = JSON.parse(sessionStorage.getItem('smSeenStages') || '[]');
+    if (!seen.includes(n)) {
+      seen.push(n); sessionStorage.setItem('smSeenStages', JSON.stringify(seen));
+      mascotSay('think', s.tip, { autoHide: 6000 });
+    }
+  }
+}
+
+function smPlacePanel(s) {
+  const panel = document.getElementById('smPanel');
+  if (window.matchMedia('(max-width: 960px)').matches) { panel.style.left = ''; panel.style.top = ''; return; }
+  const stage = document.getElementById('smStage');
+  const W = stage.clientWidth, H = stage.clientHeight;
+  const pw = panel.offsetWidth, ph = panel.offsetHeight;
+  const sx = W * s.x / 100, sy = H * s.y / 100;
+  let left = s.x <= 50 ? sx + 90 : sx - 90 - pw;
+  if (s.n === 3) left = sx + 95;
+  left = Math.max(0, Math.min(W - pw, left));
+  let top = Math.max(0, Math.min(H - ph - 60, sy - ph / 2));
+  panel.style.left = `${left}px`;
+  panel.style.top = `${top}px`;
+}
+
+function closeStagePanel() {
+  const panel = document.getElementById('smPanel');
+  const tools = document.getElementById('dashTools');
+  if (tools) document.getElementById('dashLegacy').appendChild(tools);
+  panel.hidden = true;
+  smOpenStage = null;
+  document.querySelectorAll('.sm-station').forEach(el => el.classList.remove('is-open'));
+}
+
+async function smToggleTodo(id, checked) {
+  const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ completed: checked }),
+  });
+  const data = await res.json();
+  if (data.user) { currentUser = data.user; refreshWorkspaceUI(); }
+}
+
+async function smCompleteStage(n) {
+  const s = smComputeStages()[n - 1];
+  const pending = s.todos.filter(t => !t.completed);
+  for (const t of pending) {
+    const res = await fetch(`api/v1/todos/${encodeURIComponent(t.id)}/complete`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ completed: true }),
+    });
+    const data = await res.json();
+    if (data.user) currentUser = data.user;
+  }
+  refreshWorkspaceUI();
+  showToast(`已把第 ${n} 關的 ${pending.length} 項標成完成，之後想改可以再取消勾選`);
+}
+
+function smAskStage(n) {
+  closeStagePanel();
+  openAdvisorDrawer();
+  document.getElementById('chatInput').value = SM_STAGES[n - 1].ask;
+  handleChatSubmit();
+}
+
+// ==================== 吉祥物：只在需要時冒泡 ====================
+function mascotSay(pose, text, opts = {}) {
+  const bubble = document.getElementById('smBubble');
+  const img = document.getElementById('smMascotImg');
+  if (!bubble || !img) return;
+  clearTimeout(smBubbleTimer);
+  img.src = `static/assets/mascot/mascot-${pose}.webp`;
+  const acts = opts.actions ? `<div class="sm-bubble-actions">${opts.actions.map((a, i) =>
+    `<button type="button" class="${i ? 'ghost' : ''}" onclick="${a.onclick}">${esc(a.label)}</button>`).join('')}</div>` : '';
+  bubble.innerHTML = `${esc(text)}${acts}`;
+  bubble.hidden = false;
+  if (opts.autoHide) smBubbleTimer = setTimeout(mascotQuiet, opts.autoHide);
+}
+
+function mascotQuiet() {
+  const bubble = document.getElementById('smBubble');
+  const img = document.getElementById('smMascotImg');
+  if (bubble) bubble.hidden = true;
+  if (img) img.src = 'static/assets/mascot/mascot-idle.webp';
+}
+
+function mascotClick() {
+  mascotQuiet();
+  openAdvisorDrawer();
+}
+
+function smMaybeGreet(stages) {
+  if (sessionStorage.getItem('smGreeted') === (currentUser && currentUser.email)) return;
+  const hot = ((currentUser && currentUser.todos) || [])
+    .filter(t => !t.completed && typeof t.days_left === 'number' && t.days_left <= 3)
+    .sort((a, b) => a.days_left - b.days_left)[0];
+  if (!hot) return;
+  sessionStorage.setItem('smGreeted', currentUser.email);
+  const short = hot.title.replace(/^(完成|申請|辦理|印製|建立)/, '').slice(0, 14);
+  window.__smHotTodo = hot;
+  setTimeout(() => mascotSay('point', `「${short}…」剩 ${hot.days_left} 天，要我教你怎麼辦嗎？`, {
+    actions: [
+      { label: '好啊', onclick: 'smAskHot()' },
+      { label: '先不用', onclick: 'mascotQuiet()' },
+    ],
+  }), 900);
+}
+
+function smAskHot() {
+  const t = window.__smHotTodo;
+  mascotQuiet();
+  if (!t) return;
+  openAdvisorDrawer();
+  document.getElementById('chatInput').value = `「${t.title}」剩 ${t.days_left} 天到期，我該怎麼辦？要準備什麼、去哪裡辦？`;
+  handleChatSubmit();
+}
+
+window.addEventListener('resize', () => {
+  if (smOpenStage) smPlacePanel(smComputeStages()[smOpenStage - 1]);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && smOpenStage) closeStagePanel(); });

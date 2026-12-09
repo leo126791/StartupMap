@@ -4,4 +4,7 @@ __pycache__/
 .venv/
 venv/
 data/runtime_state.json
+data/kb_state.json
+data/kb_history/
+data/kb.lock
 .DS_Store

@@ -34,7 +34,7 @@ def calculate_cost_and_labor(
         }
 
     bep_units_monthly = math.ceil(monthly_fixed_cost / unit_margin)
-    bep_units_daily = round(bep_units_monthly / 30.0, 1)
+    bep_units_daily = round(bep_units_monthly / 25.0, 1)  # 以每月營業 25 天計，與健檢對話一致
     bep_revenue = round(bep_units_monthly * unit_price)
 
     expected_units = expected_monthly_revenue / unit_price if unit_price > 0 else 0
@@ -291,7 +291,7 @@ def match_government_subsidies(city: str, industry: str, startup_budget: float) 
             "url": "https://startup.sme.gov.tw/",
         },
         {
-            "name": "經濟部青年創業及啟動金貸款（150 萬以下簡化申請）",
+            "name": "經濟部青年創業貸款（150 萬以下簡化申請）",
             "agency": "經濟部中小及新創企業署",
             "benefit": "18～45 歲、事業設立未滿 8 年且 3 年內修畢 20 小時免費創業課，開辦費最高 200 萬／資本性最高 1,200 萬，150 萬以下得以簡化申請表取代計畫書",
             "url": "https://startup.sme.gov.tw/home/modules/funding/",

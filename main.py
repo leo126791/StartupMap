@@ -1,24 +1,39 @@
 """
-創途 StartupMap — 台灣個人創業者 AI 總顧問平台 (FastAPI 主伺服器)
+創途 Startup Compass — 台灣個人創業者 AI 總顧問平台 (FastAPI 主伺服器)
 """
 
+import asyncio
 import os
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from agent_service.agents import supervisor_agent
+from agent_service.kb_updater import auto_update_enabled, kb_updater
 from agent_service.llm_client import llm_client
+from agent_service.onboarding_chat import onboarding_chat_turn
+from agent_service.welcome import build_profile_from_welcome, welcome_summary
 from agent_service.state_store import state_store
 from agent_service.tools import VENUE_TYPES, calculate_cost_and_labor, check_document_readiness
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """網站開著的時候，背景每週一自動更新知識庫"""
+    task = asyncio.create_task(kb_updater.run_forever()) if auto_update_enabled() else None
+    yield
+    if task:
+        task.cancel()
+
+
 app = FastAPI(
-    title="創途 StartupMap — 台灣新手創業 AI 總顧問平台 API",
+    lifespan=lifespan,
+    title="創途 Startup Compass — 台灣新手創業 AI 總顧問平台 API",
     description="總顧問 Agent + 成本試算 / 財稅登記 / 法規合規 / 品牌行銷，支援 Google Gemini 與 AMD AUP Learning Cloud ROCm 雙引擎切換。",
     version="3.0.0",
 )
@@ -42,7 +57,7 @@ if os.path.exists(WEB_DIR):
 # =====================================================================
 
 class EngineConfigRequest(BaseModel):
-    provider: Optional[str] = Field(default=None, description="gemini | aup_ollama | aup_vllm")
+    provider: Optional[str] = Field(default=None, description="gemini | aup_ollama | aup_vllm | aup_tuned")
     gemini_api_key: Optional[str] = None
     aup_base_url: Optional[str] = None
     aup_model: Optional[str] = None
@@ -83,6 +98,17 @@ class OnboardingRequest(BaseModel):
     unit_variable_cost: float = 175
     expected_monthly_revenue: float = 65000
     weekly_work_hours: float = 28
+    deadline_scale: float = 1.0
+
+
+class WelcomeRequest(BaseModel):
+    answers: Dict[str, Any] = Field(default_factory=dict)
+
+
+class OnboardingChatRequest(BaseModel):
+    messages: List[Dict[str, str]] = Field(default_factory=list)
+    profile: Dict[str, Any] = Field(default_factory=dict)
+    considerations: List[str] = Field(default_factory=list)
 
 
 class SimulatorRequest(BaseModel):
@@ -101,7 +127,16 @@ class ComplianceCheckRequest(BaseModel):
     expected_monthly_revenue: float = 0
 
 
+class TodoStepRequest(BaseModel):
+    step: int = 0
+
+
+class HeldDocsRequest(BaseModel):
+    held_docs: List[str] = Field(default_factory=list)
+
+
 class AdvisorAskRequest(BaseModel):
+    advisor: str = ""
     save_history: bool = True
     question: str
     image_base64: Optional[str] = None
@@ -175,6 +210,49 @@ async def update_config(req: EngineConfigRequest) -> Dict[str, Any]:
     return {"ok": True, "engine": engine}
 
 
+# --- 知識庫自動更新 ---
+
+def _local_only(request: Request) -> None:
+    if not request.client or request.client.host not in ("127.0.0.1", "::1"):
+        raise HTTPException(status_code=403, detail="只有開伺服器的這台電腦可以操作")
+
+
+_kb_jobs: set = set()
+
+
+@app.get("/api/v1/kb/status")
+async def kb_status() -> Dict[str, Any]:
+    return kb_updater.status()
+
+
+@app.post("/api/v1/kb/check")
+async def kb_check(request: Request) -> Dict[str, Any]:
+    _local_only(request)
+    if not kb_updater.lock.locked():
+        job = asyncio.create_task(kb_updater.tick(force=True))
+        _kb_jobs.add(job)
+        job.add_done_callback(_kb_jobs.discard)
+    return {"ok": True}
+
+
+@app.post("/api/v1/kb/resume")
+async def kb_resume(request: Request) -> Dict[str, Any]:
+    _local_only(request)
+    return {"ok": True, "count": kb_updater.resume_held()}
+
+
+@app.post("/api/v1/kb/{doc_id}/restore")
+async def kb_restore(doc_id: str, request: Request) -> Dict[str, Any]:
+    _local_only(request)
+    if kb_updater.lock.locked():
+        raise HTTPException(status_code=409, detail="正在檢查中，等一下再試")
+    try:
+        kb_updater.restore(doc_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e.args[0]))
+    return {"ok": True}
+
+
 # --- 帳號註冊、登入、Google 登入、重設密碼 ---
 @app.post("/api/v1/auth/register")
 async def auth_register(req: RegisterRequest) -> Dict[str, Any]:
@@ -226,7 +304,43 @@ async def submit_onboarding(req: OnboardingRequest) -> Dict[str, Any]:
     profile = req.model_dump()
     roadmap = await supervisor_agent.generate_onboarding_roadmap(profile)
     updated_user = state_store.save_onboarding_result(profile, roadmap)
+    welcome = (state_store.get_current_user_record().get("welcome") or {})
+    if welcome.get("partner") == "跟朋友合夥":
+        updated_user = _add_partner_referral_todo()
     return {"roadmap": roadmap, "user": updated_user}
+
+
+def _add_partner_referral_todo() -> Dict[str, Any]:
+    return state_store.add_todo(
+        title="合夥開店前，預約新創圓夢網免費真人顧問，談清楚出資、分工與退場方式",
+        category="轉介真人專家",
+        agency="經濟部新創圓夢網／執業律師或記帳士",
+        due_days=14,
+        source_url="https://startup.sme.gov.tw/",
+        source_label="新創圓夢網真人顧問",
+        note="合夥出資比例與退場機制屬個案判斷，AI 不代擬契約",
+    )
+
+
+@app.post("/api/v1/welcome")
+async def submit_welcome(req: WelcomeRequest) -> Dict[str, Any]:
+    """新用戶引導問卷：依答案產出雛形創業地圖與儀表板"""
+    ans = req.answers or {}
+    profile = build_profile_from_welcome(ans)
+    roadmap = await supervisor_agent.generate_onboarding_roadmap(profile)
+    roadmap["advisor_overview"] = welcome_summary(ans, profile)
+    roadmap["is_draft"] = True
+    state_store.save_onboarding_result(profile, roadmap)
+    if ans.get("partner") == "跟朋友合夥":
+        _add_partner_referral_todo()
+    user = state_store.save_welcome(ans)
+    return {"ok": True, "user": user, "roadmap": roadmap}
+
+
+@app.post("/api/v1/onboarding/chat")
+async def onboarding_chat(req: OnboardingChatRequest) -> Dict[str, Any]:
+    """對話式創業健檢：每輪回傳總顧問回覆與更新後的創業資料"""
+    return await onboarding_chat_turn(req.messages, req.profile, req.considerations)
 
 
 @app.get("/api/v1/venue-types")
@@ -257,6 +371,18 @@ async def simulate_cost(req: SimulatorRequest) -> Dict[str, Any]:
 
 
 # --- AI 總顧問諮詢（含單據照片上傳與對話持久化） ---
+@app.post("/api/v1/advisor/route")
+async def advisor_route(req: AdvisorAskRequest) -> Dict[str, Any]:
+    """只判斷這題該找哪位顧問，不產生回答（給前端自動切換用）"""
+    return {"matched": supervisor_agent.match_agents(req.question)}
+
+
+@app.put("/api/v1/profile/held-docs")
+async def update_held_docs(req: HeldDocsRequest) -> Dict[str, Any]:
+    """法規顧問的文件勾選：記住創業者已備妥哪些文件"""
+    return {"ok": True, "user": state_store.set_held_docs(req.held_docs)}
+
+
 @app.post("/api/v1/advisor/ask")
 async def advisor_ask(req: AdvisorAskRequest) -> Dict[str, Any]:
     if not req.question.strip() and not req.image_base64:
@@ -273,6 +399,7 @@ async def advisor_ask(req: AdvisorAskRequest) -> Dict[str, Any]:
         image_mime=req.image_mime,
         image_filename=req.image_filename,
         chat_history=recent_history,
+        advisor=req.advisor,
     )
 
     auto_added_referral_todo = False
@@ -326,6 +453,14 @@ async def create_todo(req: AddTodoRequest) -> Dict[str, Any]:
         note=req.note,
     )
     return {"ok": True, "user": user}
+
+
+@app.put("/api/v1/todos/{todo_id}/step")
+async def set_todo_step(todo_id: str, req: TodoStepRequest) -> Dict[str, Any]:
+    try:
+        return {"ok": True, "user": state_store.set_todo_step(todo_id, req.step)}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.post("/api/v1/todos/{todo_id}/postpone")

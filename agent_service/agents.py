@@ -3,10 +3,13 @@
 支援跨產業（餐飲烘焙、飲品餐車、服飾電商、個人接案服務）動態合規檢核、單據照片多模態辨識、真人專家轉介清單生成與進度閉環。
 """
 
+import re
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from agent_service import tuned_prompt
+from agent_service.kb_updater import kb_updater
 from agent_service.knowledge_base import knowledge_base
 from agent_service.llm_client import llm_client
 from agent_service.tools import (
@@ -177,7 +180,7 @@ class LegalComplianceAgent:
     subtitle = "食安登錄・商標檢索・消保"
     kb_categories = ["legal"]
     system_prompt = (
-        "你是『法規合規 Agent』，專責食藥署食品業者登錄（非登不可）、商品與過敏原標示、產品責任險、智慧財產局商標檢索及消保法網購退換貨規範。"
+        "你是『法規合規 Agent』，專責實體餐飲店面與攤車的開店法規：攤販營業許可、店面使用執照與類組、消防安全設備與瓦斯用火安全、衛生稽查與從業人員健康檢查、油煙廢水等環保規範、食藥署食品業者登錄（非登不可），以及商標檢索與商品標示。"
         "請明確指出主管機關、法條條號與未辦理之罰則地雷；若遇複雜合夥契約或法律訴訟個案則標記轉介真人專家。"
     )
 
@@ -269,6 +272,13 @@ class SupervisorAdvisorAgent:
         is_service = any(k in industry_str for k in ["服務", "設計", "顧問", "接案", "教學", "工作室", "科技", "軟體"])
         is_food = any(k in industry_str for k in ["餐飲", "甜點", "烘焙", "食品", "飲品", "咖啡", "小吃", "攤", "餐車"])
         venue_type = profile.get("venue_type", "") or ""
+        if not venue_type and "實體餐飲" in industry_str:
+            venue_type = (
+                "移動餐車／路邊流動攤" if "餐車" in industry_str
+                else "市集／商圈固定攤位" if any(k in industry_str for k in ["攤車", "攤", "夜市", "市集"])
+                else "有門市的實體店面（一樓／街邊店）" if "店面" in industry_str
+                else ""
+            )
         held_docs = profile.get("held_docs") or []
         doc_check = check_document_readiness(
             venue_type=venue_type,
@@ -292,8 +302,113 @@ class SupervisorAdvisorAgent:
         today = datetime.now()
         todos: List[Dict[str, Any]] = []
 
+        deadline_scale = float(profile.get("deadline_scale", 1.0) or 1.0)
+
+        def _todo(title, category, agency, days, url, label, note, channel=""):
+            days = max(1, round(days * deadline_scale))
+            return {
+                "id": f"todo-{uuid.uuid4().hex[:6]}",
+                "title": title,
+                "category": category,
+                "agency": agency,
+                "due_date": (today + timedelta(days=days)).strftime("%Y-%m-%d"),
+                "source_url": url,
+                "source_label": label,
+                "note": note,
+                "completed": False,
+                "proof_filename": "",
+                "proof_note": "",
+                "proof_image_preview": "",
+                "completed_at": "",
+                "postponed_count": 0,
+                "last_notified_channel": channel,
+            }
+
+        is_physical_food = "實體餐飲" in industry_str
+        is_stall = is_physical_food and any(k in industry_str for k in ["攤車", "攤", "夜市", "市集", "餐車"])
+        city_name = profile.get("city", "所在縣市")
+
         # 依產業動態產生精準法規必辦事項
-        if is_food:
+        if is_physical_food and is_stall:
+            todos.append(_todo(
+                "實地踩點：平日與假日晚上各去目標夜市或市集 2 次，記錄人潮、同類攤數量與售價",
+                "成本試算", "總顧問・選點檢核", 4,
+                "https://startup.sme.gov.tw/", "新創圓夢網",
+                "同一條街賣一樣東西的攤位超過 3 攤，就要想清楚你的差異在哪裡", ""))
+            todos.append(_todo(
+                "向夜市自治會或市集主辦方確認攤位租金、押金、輪排方式，並簽好書面租約",
+                "法規合規", "夜市自治會／市集主辦單位", 6,
+                "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=K0040012&flno=82", "道路交通管理處罰條例第82條",
+                "口頭約定最容易出事：租期、退租與漲價規則都要寫清楚", "LINE"))
+            todos.append(_todo(
+                f"向{city_name}政府申請攤販營業許可（部分夜市由自治會統一申請，先問清楚）",
+                "法規合規", f"{city_name}政府（經發／產業局、市場處）・各縣市攤販管理自治條例", 9,
+                "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=K0040012&flno=82", "道路交通管理處罰條例第82條",
+                "未經許可在道路擺攤，處 1,200～2,400 元罰鍰，攤棚、攤架得沒入；各縣市申請資格與窗口不同", "LINE"))
+            todos.append(_todo(
+                "取得營業許可後，到食藥署「非登不可」平台完成食品業者登錄",
+                "法規合規", "衛福部食藥署（食安法第8條第3項、第48條）", 12,
+                "https://fadenbook.fda.gov.tw/", "食藥署非登不可平台",
+                "經地方政府許可營業的攤販屬應登錄業者；未登錄經限期改正仍未改，處 3 萬～300 萬元罰鍰", "LINE"))
+            todos.append(_todo(
+                "瓦斯與用火安全檢查：確認鋼瓶在檢驗期限內、爐具管線由合格業者安裝、攤車備妥滅火器",
+                "法規合規", f"{city_name}消防局（消防法第15條之4）", 14,
+                "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0120001", "全國法規資料庫（消防法）",
+                "夜市人潮密集，瓦斯外洩或用火不慎容易釀災；向合格瓦斯行購買鋼瓶", "LINE"))
+        elif is_physical_food:
+            todos.append(_todo(
+                "實地踩點：平日與假日的用餐時段各去目標商圈 2 次，記錄人流、同業家數與客單價",
+                "成本試算", "總顧問・選點檢核", 3,
+                "https://startup.sme.gov.tw/", "新創圓夢網",
+                "店面一簽就是 2～3 年，選錯地點是最貴的錯誤", ""))
+            todos.append(_todo(
+                "簽租約前，查詢店面的使用執照與使用類組，確認能否做餐飲或需辦變更使用",
+                "法規合規", f"{city_name}建築主管機關（建築法第73條第2項）", 5,
+                "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=D0070109&flno=73", "全國法規資料庫（建築法第73條）",
+                "供不特定人餐飲且直接使用燃具的場所屬 B-3 類組；簽約裝潢後才發現不能做餐飲，損失最大", "LINE"))
+            todos.append(_todo(
+                "跟房東談好租約條款：免租裝潢期、排油煙管路與招牌位置、提前解約條件",
+                "法規合規", "總顧問・租約檢核（可轉介律師審約）", 7,
+                "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=B0000001", "全國法規資料庫（民法租賃）",
+                "排煙管能不能走外牆、招牌能不能掛，簽約前不寫進合約，之後很難再談", "Email"))
+            todos.append(_todo(
+                f"向{city_name}政府辦理商業登記（行號）或公司登記",
+                "財稅登記", f"{city_name}政府商業登記窗口（商業登記法）", 12,
+                "https://gcis.nat.gov.tw/mainNew/", "經濟部商工行政服務入口網",
+                "開店面通常需要商業登記；登記後才能用店名開立發票、申請補助與貸款", "Email"))
+            todos.append(_todo(
+                "完成商業登記後，到食藥署「非登不可」平台完成食品業者登錄",
+                "法規合規", "衛福部食藥署（食安法第8條第3項）", 15,
+                "https://fadenbook.fda.gov.tw/", "食藥署非登不可平台",
+                "具商業、公司或稅籍登記的餐飲業屬應登錄業者；未登錄經限期改正仍未改，處 3 萬～300 萬元罰鍰", "LINE"))
+            todos.append(_todo(
+                "投保食品產品責任保險（有商業或公司登記的餐飲業者必保）",
+                "法規合規", "衛福部食藥署（食安法第13條・食品業者投保產品責任保險）", 18,
+                "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0040001", "全國法規資料庫（食安法）",
+                "應投保而未投保，可依食安法處罰；保單也能保障客人吃壞肚子時的理賠", "Email"))
+            todos.append(_todo(
+                "確認營業場所應設置的消防安全設備，並規劃定期檢修申報",
+                "法規合規", f"{city_name}消防局（消防法第6條、第9條）", 20,
+                "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=D0120001&flno=9", "全國法規資料庫（消防法第9條）",
+                "應設設備與申報頻率依場所規模、用途而定；開幕前先向消防局確認", "Email"))
+
+        if is_physical_food:
+            todos.append(_todo(
+                "建立食材進貨憑證與冷藏溫度紀錄表，以備衛生局稽查",
+                "法規合規", f"{city_name}衛生局（食品良好衛生規範準則）", 16,
+                "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0040006", "全國法規資料庫（食品良好衛生規範準則）",
+                "冷藏 7°C 以下、冷凍 -18°C 以下；進貨單據留存，出問題才能追溯來源", ""))
+            todos.append(_todo(
+                "安排所有食品從業人員（包含自己）完成健康檢查，之後每年至少一次",
+                "法規合規", f"{city_name}衛生局（食品良好衛生規範準則附表二）", 15,
+                "https://www.mlshb.gov.tw/nc/article?id=2622f601-92a8-4d03-b4db-cf2c7a7e16a2", "衛生局：從業人員健康檢查規定",
+                "衛生稽查會查看作業場所清潔、食材保存與從業人員衛生", "Email"))
+            todos.append(_todo(
+                "規劃油煙、廚房廢水與垃圾廚餘的處理方式，避免被鄰居檢舉",
+                "法規合規", f"{city_name}環境保護局（空氣污染防制法）", 17,
+                "https://oaout.moenv.gov.tw/Law/LawContent.aspx?id=GL007785", "環境部：餐飲業空氣污染防制設施管理辦法",
+                "油煙直排溝渠或造成異味可被查處；廢水油脂不可直接倒入水溝", ""))
+        elif is_food:
             todos.append(
                 {
                     "id": f"todo-{uuid.uuid4().hex[:6]}",
@@ -392,85 +507,126 @@ class SupervisorAdvisorAgent:
                 }
             )
 
-        todos.append(
-            {
-                "id": f"todo-{uuid.uuid4().hex[:6]}",
-                "title": f"至智慧財產局檢索「{profile.get('brand_name', '品牌名稱')}」商標是否已被搶註",
-                "category": "法規合規",
-                "agency": "經濟部智慧財產局（商標法第18條）",
-                "due_date": (today + timedelta(days=6)).strftime("%Y-%m-%d"),
-                "source_url": "https://cloud.tipo.gov.tw/S282/OS0/OS0101.jsp",
-                "source_label": "智慧局商標檢索系統",
-                "note": "商號名稱登記不等於擁有商標權！印包材與買廣告前務必先完成檢索",
-                "completed": False,
-                "proof_filename": "",
-                "proof_note": "",
-                "proof_image_preview": "",
-                "completed_at": "",
-                "postponed_count": 0,
-                "last_notified_channel": "LINE",
-            }
-        )
-        todos.append(
-            {
-                "id": f"todo-{uuid.uuid4().hex[:6]}",
-                "title": f"稅籍與帳務規劃：{tax_metrics['status']}（留存所有進貨憑證與金流明細）",
-                "category": "財稅登記",
-                "agency": "財政部國稅局（營業稅法第28條）",
-                "due_date": (today + timedelta(days=11)).strftime("%Y-%m-%d"),
-                "source_url": "https://www.etax.nat.gov.tw/etwmain/tax-info/understanding/tax-q-and-a/national/business-tax",
-                "source_label": "財政部稅務入口網",
-                "note": f"{'銷售勞務月滿 5 萬元' if is_service else '銷售貨物月滿 10 萬元'}須立即辦理稅籍登記，避免日後遭追補稅款",
-                "completed": False,
-                "proof_filename": "",
-                "proof_note": "",
-                "proof_image_preview": "",
-                "completed_at": "",
-                "postponed_count": 0,
-                "last_notified_channel": "",
-            }
-        )
-        todos.append(
-            {
-                "id": f"todo-{uuid.uuid4().hex[:6]}",
-                "title": f"財務損益控管：確認每月達 {cost_metrics.get('break_even_units_monthly', 28)} 件損益兩平目標",
-                "category": "成本試算",
-                "agency": "成本試算 Agent 財務模型",
-                "due_date": (today + timedelta(days=10)).strftime("%Y-%m-%d"),
-                "source_url": "https://smelearning.sme.gov.tw/",
-                "source_label": "中小企業網路大學校財務基準",
-                "note": f"產品毛利率 {cost_metrics.get('gross_margin_pct')}%，納入每週 {profile.get('weekly_work_hours')} 小時工時後真實時薪約 NT${cost_metrics.get('real_hourly_wage')}/時",
-                "completed": False,
-                "proof_filename": "",
-                "proof_note": "",
-                "proof_image_preview": "",
-                "completed_at": "",
-                "postponed_count": 0,
-                "last_notified_channel": "",
-            }
-        )
-        todos.append(
-            {
-                "id": f"todo-{uuid.uuid4().hex[:6]}",
-                "title": "執行開賣前 14 天社群冷啟動預熱：發布創辦故事與首批種子體驗招募",
-                "category": "品牌行銷",
-                "agency": "品牌行銷 Agent 社群排程",
-                "due_date": (today + timedelta(days=14)).strftime("%Y-%m-%d"),
-                "source_url": "https://startup.sme.gov.tw/",
-                "source_label": "新創圓夢網行銷資源",
-                "note": "開賣前提前累積種子名單與口碑素材，突破新手首月零客源瓶頸",
-                "completed": False,
-                "proof_filename": "",
-                "proof_note": "",
-                "proof_image_preview": "",
-                "completed_at": "",
-                "postponed_count": 0,
-                "last_notified_channel": "",
-            }
-        )
+        if is_physical_food:
+            monthly_bep = int(cost_metrics.get("break_even_units_monthly", 0) or 0)
+            daily_bep = -(-monthly_bep // 25)
+            todos.append(_todo(
+                f"試做 3 次算出真實單份成本，確認每月賣到 {monthly_bep} 份（約每天 {daily_bep} 份）才損益兩平",
+                "成本試算", "成本試算 Agent 財務模型", 3,
+                "https://smelearning.sme.gov.tw/", "中小企業網路大學校",
+                f"目前毛利率 {cost_metrics.get('gross_margin_pct')}%、真實時薪約 NT${cost_metrics.get('real_hourly_wage')}/時；食材含耗損與包材都要算進去", ""))
+            brand = str(profile.get("brand_name", ""))
+            todos.append(_todo(
+                "取好店名後，先到智慧財產局檢索商標是否已被註冊，再做招牌與包材"
+                if (not brand or "店名未定" in brand or brand == "我的餐飲小店")
+                else f"做招牌與包材前，先到智慧財產局檢索「{brand}」商標是否已被註冊",
+                "品牌行銷", "經濟部智慧財產局（商標法第18條）", 21,
+                "https://cloud.tipo.gov.tw/S282/OS0/OS0101.jsp", "智慧局商標檢索系統",
+                "招牌做好才發現撞名，重做的錢比查詢多很多", ""))
+            todos.append(_todo(
+                ("先記好每天營收與進貨單據，月營收快到起徵點時再向國稅局辦理稅籍登記"
+                 if "暫免" in str(tax_metrics.get("status", ""))
+                 else "向國稅局辦理稅籍登記，並確認要開統一發票還是免用發票"),
+                "財稅登記", "財政部國稅局（營業稅法第13條、第28條）", 22,
+                "https://www.etax.nat.gov.tw/etwmain/tax-info/understanding/tax-q-and-a/national/business-tax", "財政部稅務入口網",
+                f"依你的預估營收：{tax_metrics['status']}。每月銷售額未達 20 萬元的小店，可申請免用統一發票、按 1% 查定課徵；收據與進貨單都要留", ""))
+            todos.append(_todo(
+                "開張前準備收款與價目牌：行動支付（LINE Pay、街口）、零錢、清楚的價目與過敏原標示",
+                "品牌行銷", "總顧問・開張準備", 24,
+                "https://startup.sme.gov.tw/", "新創圓夢網",
+                "夜市、市集客人多半臨時起意，結帳越快、價目越清楚，排隊越不會流失", ""))
+            todos.append(_todo(
+                "開幕前 14 天：建立 Google 商家與 IG，公布開幕日、試吃或打卡優惠",
+                "品牌行銷", "品牌行銷 Agent 社群排程", 26,
+                "https://business.google.com/", "Google 商家檔案",
+                "附近的人會用 Google 地圖找吃的；先建好商家檔案，開幕就有人找得到你", ""))
+        else:
+            todos.append(
+                {
+                    "id": f"todo-{uuid.uuid4().hex[:6]}",
+                    "title": (
+                        "取好店名後，先到智慧財產局檢索商標是否已被註冊，再做招牌與包材"
+                        if "店名未定" in str(profile.get("brand_name", ""))
+                        else f"至智慧財產局檢索「{profile.get('brand_name', '品牌名稱')}」商標是否已被搶註"
+                    ),
+                    "category": "法規合規",
+                    "agency": "經濟部智慧財產局（商標法第18條）",
+                    "due_date": (today + timedelta(days=6)).strftime("%Y-%m-%d"),
+                    "source_url": "https://cloud.tipo.gov.tw/S282/OS0/OS0101.jsp",
+                    "source_label": "智慧局商標檢索系統",
+                    "note": "商號名稱登記不等於擁有商標權！印包材與買廣告前務必先完成檢索",
+                    "completed": False,
+                    "proof_filename": "",
+                    "proof_note": "",
+                    "proof_image_preview": "",
+                    "completed_at": "",
+                    "postponed_count": 0,
+                    "last_notified_channel": "LINE",
+                }
+            )
+            todos.append(
+                {
+                    "id": f"todo-{uuid.uuid4().hex[:6]}",
+                    "title": f"稅籍與帳務規劃：{tax_metrics['status']}（留存所有進貨憑證與金流明細）",
+                    "category": "財稅登記",
+                    "agency": "財政部國稅局（營業稅法第28條）",
+                    "due_date": (today + timedelta(days=11)).strftime("%Y-%m-%d"),
+                    "source_url": "https://www.etax.nat.gov.tw/etwmain/tax-info/understanding/tax-q-and-a/national/business-tax",
+                    "source_label": "財政部稅務入口網",
+                    "note": f"{'銷售勞務月滿 5 萬元' if is_service else '銷售貨物月滿 10 萬元'}須立即辦理稅籍登記，避免日後遭追補稅款",
+                    "completed": False,
+                    "proof_filename": "",
+                    "proof_note": "",
+                    "proof_image_preview": "",
+                    "completed_at": "",
+                    "postponed_count": 0,
+                    "last_notified_channel": "",
+                }
+            )
+            todos.append(
+                {
+                    "id": f"todo-{uuid.uuid4().hex[:6]}",
+                    "title": f"財務損益控管：確認每月達 {cost_metrics.get('break_even_units_monthly', 28)} 件損益兩平目標",
+                    "category": "成本試算",
+                    "agency": "成本試算 Agent 財務模型",
+                    "due_date": (today + timedelta(days=10)).strftime("%Y-%m-%d"),
+                    "source_url": "https://smelearning.sme.gov.tw/",
+                    "source_label": "中小企業網路大學校財務基準",
+                    "note": f"產品毛利率 {cost_metrics.get('gross_margin_pct')}%，納入每週 {profile.get('weekly_work_hours')} 小時工時後真實時薪約 NT${cost_metrics.get('real_hourly_wage')}/時",
+                    "completed": False,
+                    "proof_filename": "",
+                    "proof_note": "",
+                    "proof_image_preview": "",
+                    "completed_at": "",
+                    "postponed_count": 0,
+                    "last_notified_channel": "",
+                }
+            )
+            todos.append(
+                {
+                    "id": f"todo-{uuid.uuid4().hex[:6]}",
+                    "title": "執行開賣前 14 天社群冷啟動預熱：發布創辦故事與首批種子體驗招募",
+                    "category": "品牌行銷",
+                    "agency": "品牌行銷 Agent 社群排程",
+                    "due_date": (today + timedelta(days=14)).strftime("%Y-%m-%d"),
+                    "source_url": "https://startup.sme.gov.tw/",
+                    "source_label": "新創圓夢網行銷資源",
+                    "note": "開賣前提前累積種子名單與口碑素材，突破新手首月零客源瓶頸",
+                    "completed": False,
+                    "proof_filename": "",
+                    "proof_note": "",
+                    "proof_image_preview": "",
+                    "completed_at": "",
+                    "postponed_count": 0,
+                    "last_notified_channel": "",
+                }
+            )
 
         # 缺少的證明文件 → 轉為待辦（食品登錄／標示／稅籍已有專屬待辦，不重複產生）
         covered_ids = {"food_registration", "food_label", "tax_registration"}
+        if is_physical_food:
+            # 實體餐飲版待辦已涵蓋這些文件（攤販許可、健檢、消防、產品責任險），不重複產生
+            covered_ids |= {"health_check", "venue_permit", "fire_safety", "liability_insurance"}
         for miss in doc_check["missing"]:
             if miss["id"] in covered_ids:
                 continue
@@ -507,6 +663,20 @@ class SupervisorAdvisorAgent:
             "請點出開賣前最關鍵的法規紅線、稅籍門檻與成本工時重點；若有標記「還不清楚」的項目，請提醒開賣前優先釐清這些預估數字。"
         )
         overview = await llm_client.chat(prompt_sys, prompt_user, temperature=0.3)
+        if not overview and is_physical_food:
+            first_step = (
+                "先實地踩點，再跟夜市自治會或市集主辦方談好攤位與書面租約"
+                if is_stall else
+                "簽租約前先查店面的使用執照與使用類組，確認能做餐飲"
+            )
+            permit = "攤販營業許可與食藥署「非登不可」登錄" if is_stall else "商業登記、食藥署「非登不可」登錄與產品責任險"
+            overview = (
+                f"已完成「{profile.get('brand_name', '你的小店')}」（{profile.get('city')}・{'攤車' if is_stall else '店面'}）創業健檢！"
+                f"總顧問把開張前要做的事排成 5 關，最重要的三件事：\n"
+                f"1. 找地點：{first_step}；\n"
+                f"2. 辦證照：{permit}，沒辦好就開賣最高可罰 300 萬元；\n"
+                f"3. 算清楚：每月賣到 {cost_metrics.get('break_even_units_monthly')} 份才打平，真實時薪約 NT${cost_metrics.get('real_hourly_wage')}/時；{tax_metrics['status']}。"
+            )
         if not overview:
             unsure_list = profile.get("unsure_fields") or []
             unsure_note = (
@@ -533,26 +703,37 @@ class SupervisorAdvisorAgent:
             "todos": todos,
         }
 
+    @staticmethod
+    def match_agents(question: str, has_receipt_image: bool = False) -> List[str]:
+        """只看關鍵字，回傳這題屬於哪幾位顧問的專長（都不像就回傳空清單）。"""
+        q = question.lower()
+        strong = {
+            "cost": ["成本", "改裝費", "攤位費", "損益", "回本", "打平", "定價", "售價", "價格", "毛利", "利潤", "賺多少", "賣幾份", "賣多少", "工時", "時薪", "租金", "預算", "算帳", "賠", "虧"],
+            "tax": ["稅", "行號", "公司", "發票", "營登", "登記", "記帳", "收據", "單據", "統編", "國稅局", "補助", "貸款", "合夥", "勞報", "二代健保"],
+            "legal": ["法規", "法律", "許可", "證照", "執照", "食安", "食品", "登錄", "非登不可", "商標", "搶註", "標示", "過敏原", "鑑賞期", "退貨", "消保", "罰", "合約", "契約", "租約", "合夥", "保險", "著作權", "路權", "消防", "瓦斯", "滅火器", "油煙", "環保", "廢水", "衛生", "稽查", "檢舉", "健康檢查", "改裝", "驗車", "文件", "缺漏", "健檢"],
+            "marketing": ["行銷", "品牌", "店名", "社群", "文案", "貼文", "客源", "客人", "流量", "廣告", "預熱", "宣傳", "曝光", "優惠", "開幕活動", "threads", "臉書", "抖音", "小紅書"],
+        }
+        # 「改裝費」是錢的問題，不要因為「改裝」又算成法規
+        hits = {a: [k for k in ks if k in q] for a, ks in strong.items()}
+        if "改裝費" in q:
+            hits["legal"] = [k for k in hits["legal"] if k != "改裝"]
+        if re.search(r"(?<![a-z])(ig|fb)(?![a-z])", q):
+            hits["marketing"].append("ig")
+        if has_receipt_image:
+            hits["tax"].append("單據")
+        routed = [a for a in ["cost", "tax", "legal", "marketing"] if hits[a]]
+        # 只提到「攤車、店面」這類場景詞、沒有更明確的字時，才交給法規
+        if not routed and any(k in q for k in ["攤販", "擺攤", "攤車", "夜市", "市集", "店面", "租店", "餐車"]):
+            routed = ["legal"]
+        return routed
+
     def route_question(
         self,
         question: str,
         has_receipt_image: bool = False,
         chat_history: Optional[List[Dict[str, Any]]] = None,
     ) -> List[str]:
-        q = question.lower()
-        routed: List[str] = []
-        if any(k in q for k in ["成本", "改裝費", "攤位費", "損益", "回本", "定價", "毛利", "工時", "時薪", "租金", "預算", "算帳", "賠"]):
-            routed.append("cost")
-        if has_receipt_image or any(
-            k in q for k in ["稅", "行號", "公司", "發票", "營登", "營業登記", "記帳", "收據", "單據", "統編", "國稅局", "補助", "貸款", "合夥", "勞報", "二代健保"]
-        ):
-            routed.append("tax")
-        if any(
-            k in q for k in ["法規", "餐車", "攤車", "擺攤", "路權", "消防", "瓦斯", "改裝", "驗車", "食安", "食品", "登錄", "非登不可", "商標", "搶註", "標示", "鑑賞期", "退貨", "消保", "罰", "合約", "契約", "合夥", "保險", "著作權", "文件", "缺漏", "健檢"]
-        ):
-            routed.append("legal")
-        if any(k in q for k in ["行銷", "品牌", "社群", "文案", "ig", "貼文", "客源", "流量", "廣告", "預熱", "threads"]):
-            routed.append("marketing")
+        routed = self.match_agents(question, has_receipt_image)
         if not routed and chat_history:
             for prev in reversed(chat_history):
                 if prev.get("role") == "assistant" and prev.get("routed_agents"):
@@ -608,6 +789,48 @@ class SupervisorAdvisorAgent:
             }
         return {"needs_referral": False}
 
+    async def _ask_tuned(self, question: str, profile: Dict[str, Any], routed_ids: List[str]) -> Optional[Dict[str, Any]]:
+        """用訓練好的模型回答。成本、行銷題它沒學過，交回原本的流程；連不上也一樣。"""
+        if llm_client.provider != "aup_tuned" or not set(routed_ids) <= {"tax", "legal"}:
+            return None
+        cats = [c for a in routed_ids for c in (self.tax_agent if a == "tax" else self.legal_agent).kb_categories]
+        docs = knowledge_base.search(question, categories=cats, top_k=2)
+        today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+        who = str(profile.get("venue_type") or profile.get("business_type") or "小吃攤")
+        text = await llm_client.chat(tuned_prompt.SYSTEM, tuned_prompt.user_prompt(question, docs, today, who), temperature=0)
+        return {"text": text, "docs": docs} if text else None
+
+    def _tuned_result(self, tuned: Dict[str, Any], question: str, routed_ids: List[str],
+                      direct: str, suggested_advisors: List[str]) -> Dict[str, Any]:
+        docs = tuned["docs"]
+        referral = self.check_individual_case_referral(question)
+        # 模型說知識庫沒有，就不要附上無關的出處
+        cites = [] if "尚未收錄" in tuned["text"] else docs
+        todo = {
+            "title": f"跟進辦理：{question[:30]}{'...' if len(question) > 30 else ''}",
+            "category": "、".join("財稅登記" if a == "tax" else "法規合規" for a in routed_ids),
+            "agency": cites[0]["agency"] if cites else "創業地圖自主檢核",
+            "due_days": 7,
+            "source_url": cites[0]["official_url"] if cites else "https://startup.sme.gov.tw/",
+            "source_label": cites[0]["title"] if cites else "官方知識庫",
+            "note": "由 AI 總顧問諮詢室轉入之行動事項",
+        }
+        return {
+            "engine": llm_client.get_status(),
+            "routed_agents": routed_ids,
+            "advisor": direct or "supervisor",
+            "suggested_advisors": suggested_advisors,
+            "sub_results": [],
+            "integrated_answer": tuned["text"],
+            "citations": [
+                {"title": c["title"], "agency": c["agency"], "law_article": c["law_article"],
+                 "official_url": c["official_url"], **kb_updater.annotate(c)}
+                for c in cites
+            ],
+            "referral": referral,
+            "suggested_todo": referral.get("referral_todo") if referral.get("needs_referral") else todo,
+        }
+
     async def ask_question(
         self,
         question: str,
@@ -616,6 +839,7 @@ class SupervisorAdvisorAgent:
         image_mime: Optional[str] = None,
         image_filename: str = "",
         chat_history: Optional[List[Dict[str, Any]]] = None,
+        advisor: str = "",
     ) -> Dict[str, Any]:
         routed_ids = self.route_question(
             question,
@@ -628,6 +852,19 @@ class SupervisorAdvisorAgent:
             "legal": self.legal_agent,
             "marketing": self.marketing_agent,
         }
+        # 使用者指定找某位顧問：只由他回答；問題若屬於別人的專長，附上建議改問誰
+        direct = advisor if advisor in agent_map else ""
+        suggested_advisors: List[str] = []
+        if direct:
+            matched = self.match_agents(question)
+            if matched and direct not in matched:
+                suggested_advisors = matched
+            routed_ids = [direct]
+
+        # 選了自己訓練的模型：法規、稅務題交給它直接看知識庫回答
+        tuned = await self._ask_tuned(question, profile, routed_ids) if not image_base64 else None
+        if tuned:
+            return self._tuned_result(tuned, question, routed_ids, direct, suggested_advisors)
 
         history_block = _format_chat_history(chat_history)
         doc_context = _build_profile_doc_context(profile)
@@ -656,6 +893,13 @@ class SupervisorAdvisorAgent:
             "你是台灣創業者的『總顧問 Agent』。請將底下專業子 Agent 的意見與官方法源整合成結構清晰、專業好讀的繁體中文建議（約 200~300 字），"
             "可使用條列重點與粗體標示關鍵數字與法規條文。請承接先前的對話脈絡，不要重複已經回答過的基本背景；若有上傳單據照片，請先說明單據憑證檢核結論。"
         )
+        if direct:
+            names = "、".join(agent_map[a].name for a in suggested_advisors)
+            synth_sys = (
+                f"你是台灣餐飲創業者的『{agent_map[direct].name}顧問』，使用者指定要找你單獨聊。請用第一人稱、親切好懂的繁體中文回答（約 200 字），"
+                "從你的專業出發，可用條列與粗體標示關鍵數字與法規條文，不要重複已經回答過的內容；若有上傳照片，請先說明檢查結果。"
+                + (f"這題比較屬於{names}顧問的專長，請先簡短回應，再建議使用者改問他。" if names else "")
+            )
         synth_user = (
             f"近期對話脈絡：\n{history_block}\n"
             f"創業者文件與預估狀態：\n{doc_context}\n"
@@ -670,7 +914,11 @@ class SupervisorAdvisorAgent:
         )
         if not integrated:
             blocks = [f"**【{r['agent_name']}專家分析】**\n{r['opinion']}" for r in sub_results]
-            integrated = "\n\n".join(blocks)
+            integrated = (
+                f"這題比較屬於**{'、'.join(agent_map[a].name for a in suggested_advisors)}顧問**的專長，換他來回答會更準確。"
+                if suggested_advisors
+                else sub_results[0]["opinion"]
+            ) if direct and sub_results else "\n\n".join(blocks)
 
         primary_cat = sub_results[0]["agent_name"] if sub_results else "總顧問建議"
         default_todo = {
@@ -686,6 +934,8 @@ class SupervisorAdvisorAgent:
         return {
             "engine": llm_client.get_status(),
             "routed_agents": routed_ids,
+            "advisor": direct or "supervisor",
+            "suggested_advisors": suggested_advisors,
             "sub_results": sub_results,
             "integrated_answer": integrated,
             "citations": [
@@ -694,6 +944,7 @@ class SupervisorAdvisorAgent:
                     "agency": c["agency"],
                     "law_article": c["law_article"],
                     "official_url": c["official_url"],
+                    **kb_updater.annotate(c),
                 }
                 for c in citations
             ],

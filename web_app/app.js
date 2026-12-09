@@ -8,57 +8,50 @@ let chatImageMime = null;
 let chatImageName = '';
 
 const INDUSTRY_PRESETS = {
-  dessert: {
-    brand: '微光半熟手作甜點',
-    industry: '餐飲烘焙（手作甜點網售）',
-    city: '新北市',
-    channel: 'IG 社群接單＋冷藏宅配',
-    stage: '籌備中（預計 1 個月內開賣）',
-    budget: 50000,
-    fixed: 8500,
-    price: 480,
-    varCost: 175,
-    revenue: 65000,
-    hours: 28,
-  },
-  drink: {
+  truck: {
     brand: '山霧茶研行動吧',
-    industry: '餐飲飲品（特色手搖攤車）',
+    industry: '餐飲（實體餐車與街邊餐車）',
+    venue: '移動餐車／路邊流動攤',
     city: '臺北市',
     channel: '週末市集展攤＋外送平台',
     stage: '籌備中（預計 1 個月內開賣）',
-    budget: 180000,
-    fixed: 22000,
-    price: 75,
-    varCost: 24,
-    revenue: 115000,
-    hours: 42,
+    budget: 180000, fixed: 22000, price: 75, varCost: 24, revenue: 115000, hours: 42,
   },
-  apparel: {
-    brand: '日常選物 DailySelect',
-    industry: '服飾選物電商（網拍零售）',
-    city: '臺中市',
-    channel: '蝦皮賣場＋IG 直播匯款',
-    stage: '已小量試賣（尚未辦理登記）',
-    budget: 120000,
-    fixed: 14000,
-    price: 890,
-    varCost: 460,
-    revenue: 135000,
-    hours: 32,
-  },
-  studio: {
+  freelance: {
     brand: '澄境品牌視覺設計室',
-    industry: '個人設計接案工作室（專業勞務）',
+    industry: '個人接案與技能服務（專業勞務）',
+    venue: '居家工作室／無內用備料',
     city: '高雄市',
     channel: '作品集網站＋企業專案合約',
     stage: '籌備中（預計 1 個月內開賣）',
-    budget: 60000,
-    fixed: 6500,
-    price: 18000,
-    varCost: 1500,
-    revenue: 72000,
-    hours: 35,
+    budget: 60000, fixed: 6500, price: 18000, varCost: 1500, revenue: 72000, hours: 35,
+  },
+  brand: {
+    brand: '日常選物 DailySelect',
+    industry: '品牌電商與代購貿易（網拍零售）',
+    venue: '居家工作室／無內用備料',
+    city: '臺中市',
+    channel: '蝦皮賣場＋IG 直播匯款',
+    stage: '已小量試賣（尚未辦理登記）',
+    budget: 120000, fixed: 14000, price: 890, varCost: 460, revenue: 135000, hours: 32,
+  },
+  tech: {
+    brand: '拾光雲端科技',
+    industry: '科技新創（軟體服務・合夥團隊）',
+    venue: '居家工作室／無內用備料',
+    city: '臺北市',
+    channel: '官網訂閱方案＋企業直銷',
+    stage: '構想評估期（尚未投入資金）',
+    budget: 300000, fixed: 45000, price: 3600, varCost: 400, revenue: 160000, hours: 50,
+  },
+  ig: {
+    brand: '微光半熟手作甜點',
+    industry: '餐飲烘焙（IG／網拍小本創業・手作甜點）',
+    venue: '居家工作室／無內用備料',
+    city: '新北市',
+    channel: 'IG 社群接單＋冷藏宅配',
+    stage: '籌備中（預計 1 個月內開賣）',
+    budget: 50000, fixed: 8500, price: 480, varCost: 175, revenue: 65000, hours: 28,
   },
 };
 
@@ -98,12 +91,14 @@ function showToast(message) {
 function showRootView(viewId) {
   document.querySelectorAll('.view-root').forEach(v => v.classList.remove('active'));
   document.getElementById(viewId).classList.add('active');
+  if (viewId === 'viewOnboarding' && typeof wizardStart === 'function') wizardStart();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 // ==================== 系統初始化 ====================
 async function bootApp() {
   updateLiveObPreview();
+  refreshDocChecklist([]);
   try {
     const res = await fetch('/api/v1/status');
     const data = await res.json();
@@ -260,6 +255,7 @@ function routeUserAfterAuth(user) {
   if (user.is_first_time) {
     document.getElementById('btnSkipToApp').style.display = 'none';
     showRootView('viewOnboarding');
+    applyIndustryPreset('truck', document.querySelector('.preset-btn'));
   } else {
     enterWorkspace('dashboard');
   }
@@ -276,11 +272,14 @@ async function handleLogout() {
 function applyIndustryPreset(key, btnEl) {
   const p = INDUSTRY_PRESETS[key];
   if (!p) return;
+  wzPreset = key;
+  if (wzStep === 0 && !wzDone) wizardRender();
   document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('selected'));
   if (btnEl) btnEl.classList.add('selected');
 
   document.getElementById('obBrand').value = p.brand;
   document.getElementById('obIndustry').value = p.industry;
+  document.getElementById('obVenue').value = p.venue;
   document.getElementById('obCity').value = p.city;
   document.getElementById('obChannel').value = p.channel;
   document.getElementById('obStage').value = p.stage;
@@ -291,6 +290,7 @@ function applyIndustryPreset(key, btnEl) {
   document.getElementById('obRevenue').value = p.revenue;
   document.getElementById('obHours').value = p.hours;
   updateLiveObPreview();
+  refreshDocChecklist([]);
 }
 
 function updateLiveObPreview() {
@@ -346,6 +346,9 @@ async function handleOnboardingSubmit(e) {
       brand_name: document.getElementById('obBrand').value.trim(),
       industry: document.getElementById('obIndustry').value.trim(),
       city: document.getElementById('obCity').value,
+      venue_type: document.getElementById('obVenue').value,
+      held_docs: getHeldDocs(),
+      unsure_fields: getUnsureFieldLabels(),
       channel: document.getElementById('obChannel').value.trim(),
       stage: document.getElementById('obStage').value,
       startup_budget: Number(document.getElementById('obBudget').value),
@@ -414,6 +417,9 @@ function reopenHealthCheck() {
     document.getElementById('obBrand').value = p.brand_name || '';
     document.getElementById('obIndustry').value = p.industry || '';
     document.getElementById('obCity').value = p.city || '新北市';
+    if (p.venue_type) document.getElementById('obVenue').value = p.venue_type;
+    if (p.stage) document.getElementById('obStage').value = p.stage;
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('selected'));
     document.getElementById('obChannel').value = p.channel || '';
     document.getElementById('obBudget').value = p.startup_budget || 50000;
     document.getElementById('obFixed').value = p.monthly_fixed_cost || 8500;
@@ -422,6 +428,7 @@ function reopenHealthCheck() {
     document.getElementById('obRevenue').value = p.expected_monthly_revenue || 65000;
     document.getElementById('obHours').value = p.weekly_work_hours || 28;
     updateLiveObPreview();
+    refreshDocChecklist(p.held_docs || []);
     document.getElementById('btnSkipToApp').style.display = 'inline-flex';
   }
   showRootView('viewOnboarding');
@@ -504,6 +511,8 @@ function refreshWorkspaceUI() {
     document.getElementById('simHoursRange').value = p.weekly_work_hours || 28;
     runWhatIfSim();
   }
+
+  renderDocWarning(roadmap.doc_check, document.getElementById('dashDocCard'), true);
 
   // Dashboard Urgent List
   const urgentContainer = document.getElementById('dashUrgentList');
@@ -1080,6 +1089,398 @@ async function saveEngineConfig() {
   syncEngineDots(appEngine);
   closeModal('modalEngine');
   showToast(`已套用推論引擎：${appEngine.display_name}`);
+}
+
+
+// ==================== 營業場地與文件檢核 ====================
+let docRefreshTimer = null;
+
+function getHeldDocs() {
+  return Array.from(wzHeld);
+}
+
+async function fetchDocCheck(heldDocs) {
+  const res = await fetch('/api/v1/compliance/check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      venue_type: document.getElementById('obVenue').value,
+      industry: document.getElementById('obIndustry').value.trim(),
+      held_docs: heldDocs,
+      expected_monthly_revenue: Number(document.getElementById('obRevenue').value) || 0,
+    }),
+  });
+  return res.json();
+}
+
+// heldOverride: 傳入陣列則以該清單為已勾選；未傳入則保留目前勾選
+function refreshDocChecklist(heldOverride) {
+  clearTimeout(docRefreshTimer);
+  docRefreshTimer = setTimeout(async () => {
+    const box = document.getElementById('obDocChecklist');
+    if (!box) return;
+    const held = Array.isArray(heldOverride) ? heldOverride : getHeldDocs();
+    wzHeld = new Set(held);
+    try {
+      const data = await fetchDocCheck(held);
+      box.innerHTML = (data.items || []).map(it => `
+        <label class="doc-check-item ${it.held ? 'held' : ''}">
+          <input type="checkbox" value="${esc(it.id)}" ${it.held ? 'checked' : ''} onchange="onDocToggle()" />
+          <span style="flex:1;">
+            ${esc(it.label)}
+            <small>${esc(it.agency)}・${esc(it.law)}</small>
+            <input type="text" class="doc-proof-input" data-doc-id="${esc(it.id)}" placeholder="選填：輸入登錄字號、保單編號或備註（填寫即自動勾選）" oninput="onDocProofInput(this)" onclick="event.stopPropagation()" />
+          </span>
+        </label>
+      `).join('') || '<div style="font-size:13px;color:var(--text-muted);">此產業與場地組合暫無強制性證明文件需檢核。</div>';
+      renderDocWarning(data, document.getElementById('obDocWarning'), false);
+    } catch (err) { /* 離線時略過 */ }
+  }, 150);
+}
+
+function onDocProofInput(inputEl) {
+  const label = inputEl.closest('.doc-check-item');
+  const cb = label && label.querySelector('input[type=checkbox]');
+  if (cb && inputEl.value.trim().length > 0 && !cb.checked) {
+    cb.checked = true;
+    onDocToggle();
+  }
+}
+
+async function onDocToggle() {
+  const held = getHeldDocs();
+  document.querySelectorAll('#obDocChecklist .doc-check-item').forEach(l => {
+    l.classList.toggle('held', l.querySelector('input').checked);
+  });
+  try {
+    renderDocWarning(await fetchDocCheck(held), document.getElementById('obDocWarning'), false);
+  } catch (err) { /* ignore */ }
+}
+
+function renderDocWarning(data, container, compact) {
+  if (!container) return;
+  if (!data || !data.total) { container.innerHTML = ''; return; }
+  const missing = data.missing || [];
+  if (!missing.length) {
+    container.innerHTML = `<div class="doc-warn-card ok"><div class="doc-warn-head"><span>文件齊備：${data.total} / ${data.total} 項皆已備妥</span><span class="badge badge-emerald">合規準備完成</span></div></div>`;
+    return;
+  }
+  const items = missing.map(m => `
+    <div class="doc-warn-item">
+      <strong>缺少：${esc(m.label)}</strong>
+      <div class="pen">未辦理後果：${esc(m.penalty)}</div>
+      <div class="src">${esc(m.agency)}・${esc(m.law)}・<a href="${esc(m.url)}" target="_blank" rel="noopener">官方出處 ↗</a></div>
+    </div>
+  `).join('');
+  container.innerHTML = `
+    <div class="doc-warn-card ${data.level === 'danger' ? 'danger' : 'warn'}" ${compact ? 'style="margin-bottom:16px;"' : ''}>
+      <div class="doc-warn-head">
+        <span>⚠ 文件缺漏警示：尚缺 ${missing.length} 項（已備 ${data.held_count} / ${data.total}，${data.readiness_pct}%）</span>
+        <span class="badge ${data.level === 'danger' ? 'badge-crimson' : 'badge-amber'}">${esc(data.venue_type || '')}</span>
+      </div>
+      <div style="font-size:12.5px;color:var(--text-secondary);">開賣前請優先補齊，以下為未辦理可能面臨的處罰或風險：</div>
+      ${items}
+    </div>`;
+}
+
+// ==================== 逐題問答精靈（取代一次性長表單） ====================
+var wzStep = 0;
+var wzPreset = null;
+var wzDone = false;
+var wzHeld = new Set();
+var wzUnsure = new Set();
+var wzDocItems = [];
+
+const WZ_PRESET_FIELD_MAP = {
+  obBudget: 'budget',
+  obFixed: 'fixed',
+  obPrice: 'price',
+  obVarCost: 'varCost',
+  obRevenue: 'revenue',
+  obHours: 'hours',
+};
+
+function getUnsureFieldLabels() {
+  return WZ_STEPS.filter(s => wzUnsure.has(s.key) && s.label).map(s => s.label);
+}
+
+function getPresetRefValue(stepKey) {
+  const preset = INDUSTRY_PRESETS[wzPreset || 'truck'] || INDUSTRY_PRESETS.truck;
+  const field = WZ_PRESET_FIELD_MAP[stepKey];
+  return field && preset ? preset[field] : Number(wzVal(stepKey) || 0);
+}
+
+const WZ_PRESETS = [
+  { key: 'truck', name: '實體餐車與街邊餐車', meta: '市集／路邊擺攤・資料最完整', tag: '完整示範' },
+  { key: 'freelance', name: '個人接案與技能服務', meta: '設計、顧問、教學等勞務', tag: '通用範本' },
+  { key: 'brand', name: '品牌電商與代購貿易', meta: '蝦皮、官網、直播販售', tag: '通用範本' },
+  { key: 'tech', name: '科技新創與合夥團隊', meta: '軟體服務、合夥出資', tag: '通用範本' },
+  { key: 'ig', name: 'IG／網拍小本創業', meta: '社群接單、宅配出貨', tag: '通用範本' },
+];
+
+const WZ_VENUE_HINTS = {
+  '移動餐車／路邊流動攤': '開餐車或推攤車到不同地點販售',
+  '市集／商圈固定攤位': '在市集、夜市或商圈有固定攤位',
+  '百貨／商場快閃櫃': '在百貨或商場短期設櫃',
+  '有門市的實體店面（一樓／街邊店）': '有自己租下的店面',
+  '居家工作室／無內用備料': '在家製作或工作，網路接單',
+};
+
+const WZ_STEPS = [
+  { key: 'preset', type: 'preset', q: '先選一個最接近你的經營模式', hint: '選完會自動帶入範例數字，後面每一題都可以改。' },
+  { key: 'obBrand', type: 'text', label: '品牌名稱', q: '你的品牌或店名叫什麼？', hint: '還沒想好也沒關係，先填暫定名稱。', placeholder: '例如：山霧茶研行動吧' },
+  { key: 'obIndustry', type: 'text', label: '產業', q: '用一句話描述你賣什麼？', hint: '系統會用它判斷適用的食安與稅務規範。', placeholder: '例如：餐飲（實體餐車）',
+    suggestions: ['餐飲（實體餐車與街邊餐車）', '餐飲烘焙（手作甜點）', '服飾選物電商', '個人設計接案', '軟體服務'] },
+  { key: 'obVenue', type: 'choice', label: '營業場地', q: '你主要在哪裡營業？', hint: '不同場地的稅籍、食安與路權規範差異很大。', hints: WZ_VENUE_HINTS },
+  { key: 'obCity', type: 'choice', label: '縣市', q: '在哪個縣市營運？', hint: '全台 22 縣市，由北到南排列，用來配對地方青創補助與資源。', compact: true },
+  { key: 'obChannel', type: 'text', label: '販售與收款', q: '主要怎麼賣、怎麼收款？', hint: '可以點下方建議快速填入。', placeholder: '例如：週末市集＋外送平台',
+    suggestions: ['週末市集展攤＋外送平台', 'IG 私訊接單＋匯款', '蝦皮賣場', '實體店面現場收款', '企業專案合約'] },
+  { key: 'obStage', type: 'choice', label: '創業階段', q: '目前進行到哪個階段？', hint: '' },
+  { key: 'obBudget', type: 'number', label: '啟動預算', q: '啟動總預算大約多少？', unit: 'NT$', hint: '設備、裝修、首批備料等一次性支出。', min: 1 },
+  { key: 'obFixed', type: 'number', label: '每月固定成本', q: '每個月固定要付的成本大約多少？', unit: 'NT$／月', hint: '租金、攤位費、車貸、水電雜支等，不論賣多少都要付的錢。', min: 0 },
+  { key: 'obPrice', type: 'number', label: '客單價', q: '平均一位客人花多少錢？', unit: 'NT$', hint: '也就是客單價。', min: 1 },
+  { key: 'obVarCost', type: 'number', label: '每單變動成本', q: '每賣出一單，原料加包材大約多少錢？', unit: 'NT$', hint: '賣越多、花越多的那部分成本。', min: 0 },
+  { key: 'obRevenue', type: 'number', label: '預估月營收', q: '開賣初期，你預估每月營收多少？', unit: 'NT$／月', hint: '也會用來判斷是否達到營業稅起徵點。', min: 1 },
+  { key: 'obHours', type: 'number', label: '每週工時', q: '每週大約投入多少小時？', unit: '小時／週', hint: '包含備料、移動、擺攤、收攤與客服時間。', min: 1, max: 120 },
+  { key: 'docs', type: 'docs', label: '已備文件', q: '以下文件你已經備妥哪些？', hint: '勾選已有的項目，系統會標出還缺什麼與未辦理的罰則。都還沒有就直接按「下一題」。' },
+  { key: 'review', type: 'review', q: '最後確認一下你的資料', hint: '點任一列可以回去修改。' },
+];
+
+const WZ_DOCS_INDEX = WZ_STEPS.findIndex(s => s.type === 'docs');
+
+function wzVal(id) { const el = document.getElementById(id); return el ? el.value : ''; }
+function wzSet(id, v) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.value = v;
+  updateLiveObPreview();
+}
+
+function wizardStart() {
+  wzStep = 0;
+  wzDone = false;
+  wzUnsure = new Set();
+  wizardRender();
+}
+
+function wizardRender() {
+  const box = document.getElementById('obWizard');
+  if (!box) return;
+  const warn = document.getElementById('obDocWarning');
+  if (warn) warn.style.display = (wzDone || wzStep >= WZ_DOCS_INDEX) ? '' : 'none';
+
+  if (wzDone) {
+    box.innerHTML = `
+      <div class="wz-body" style="text-align:center;padding:30px 10px;">
+        <div style="font-size:40px;">🎉</div>
+        <h2 class="wz-q" style="margin-top:8px;">你的創業地圖已產出！</h2>
+        <p class="wz-hint">總顧問的分析摘要與必辦清單在右側，進入工作區後可追蹤每一項進度。</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:10px;">
+          <button type="button" class="btn btn-secondary" onclick="wzDone=false;wzStep=WZ_STEPS.length-1;wizardRender();">回頭修改</button>
+          <button type="button" class="btn btn-primary" onclick="enterWorkspace('dashboard')">進入創業管理工作區 →</button>
+        </div>
+      </div>`;
+    return;
+  }
+
+  const step = WZ_STEPS[wzStep];
+  const total = WZ_STEPS.length;
+  const pct = Math.round((wzStep / (total - 1)) * 100);
+  let body = '';
+
+  if (step.type === 'preset') {
+    body = `<div class="wz-options">${WZ_PRESETS.map(p => `
+      <button type="button" class="wz-option ${wzPreset === p.key ? 'selected' : ''}" onclick="wizardPickPreset('${p.key}')">
+        <span class="wz-opt-row"><span>${esc(p.name)}</span><span class="wz-tag ${p.tag === '完整示範' ? 'hot' : ''}">${esc(p.tag)}</span></span>
+        <small>${esc(p.meta)}</small>
+      </button>`).join('')}</div>`;
+  } else if (step.type === 'text') {
+    body = `<input id="wzInput" class="wz-input" type="text" value="${esc(wzVal(step.key))}" placeholder="${esc(step.placeholder || '')}" onkeydown="wizardKey(event)" />
+      ${step.suggestions ? `<div class="wz-chips">${step.suggestions.map(s =>
+        `<button type="button" class="starter-chip" data-v="${esc(s)}" onclick="document.getElementById('wzInput').value=this.dataset.v;document.getElementById('wzInput').focus();">${esc(s)}</button>`).join('')}</div>` : ''}`;
+  } else if (step.type === 'number') {
+    const refVal = getPresetRefValue(step.key);
+    const isUnsure = wzUnsure.has(step.key);
+    body = `<div class="wz-num-wrap">
+        <input id="wzInput" class="wz-input" type="number" inputmode="numeric" min="${step.min ?? 0}" ${step.max ? `max="${step.max}"` : ''} value="${esc(wzVal(step.key))}" onkeydown="wizardKey(event)" oninput="wzUnsure.delete('${step.key}');wzSet('${step.key}', this.value)" />
+        <span class="wz-unit">${esc(step.unit || '')}</span>
+      </div>
+      <button type="button" class="wz-unsure-btn ${isUnsure ? 'selected' : ''}" onclick="wizardMarkUnsure('${step.key}')">
+        <span>還不清楚</span>
+        <small>先用同業參考值（${Number(refVal).toLocaleString()} ${esc(step.unit || '')}）估算並跳下一題</small>
+      </button>`;
+  } else if (step.type === 'choice') {
+    const sel = document.getElementById(step.key);
+    const cur = wzVal(step.key);
+    const opts = Array.from(sel.options).map(o => o.value);
+    body = `<div class="wz-options ${step.compact ? 'compact' : ''}">${opts.map(v => `
+      <button type="button" class="wz-option ${v === cur ? 'selected' : ''}" data-v="${esc(v)}" onclick="wizardPickChoice('${step.key}', this.dataset.v)">
+        <span>${esc(v)}</span>
+        ${step.hints && step.hints[v] ? `<small>${esc(step.hints[v])}</small>` : ''}
+      </button>`).join('')}</div>`;
+  } else if (step.type === 'docs') {
+    const isUnsure = wzUnsure.has('docs');
+    body = `<div id="wzDocs" class="wz-options"><div class="wz-hint">載入適用文件中...</div></div>
+      <button type="button" class="wz-unsure-btn ${isUnsure ? 'selected' : ''}" onclick="wizardMarkUnsure('docs')">
+        <span>還不清楚／目前都還沒有</span>
+        <small>先保留全部必備項目與罰則提醒，之後再逐項補齊</small>
+      </button>`;
+    wizardLoadDocs();
+  } else if (step.type === 'review') {
+    const rows = WZ_STEPS.map((s, i) => {
+      if (!s.label) return '';
+      let v;
+      const unsureTag = wzUnsure.has(s.key) ? '<span class="wz-unsure-badge">還不清楚・參考估算</span>' : '';
+      if (s.type === 'docs') v = wzUnsure.has('docs') ? '尚未確認（先列全部必備文件）' : `已備 ${wzHeld.size} 項`;
+      else if (s.type === 'number') v = `${Number(wzVal(s.key) || 0).toLocaleString()} ${s.unit || ''}`;
+      else v = wzVal(s.key) || '（未填）';
+      return `<div class="wz-review-row" onclick="wzStep=${i};wizardRender();">
+        <span>${esc(s.label)}</span><strong>${unsureTag}${esc(v)}<span class="wz-edit">修改</span></strong></div>`;
+    }).join('');
+    body = `<div>${rows}</div>`;
+  }
+
+  const isReview = step.type === 'review';
+  box.innerHTML = `
+    <div class="wz-top"><span>第 ${wzStep + 1} / ${total} 題</span><span>${pct}%</span></div>
+    <div class="wz-bar"><div style="width:${pct}%"></div></div>
+    <div class="wz-body" key="${wzStep}">
+      <h2 class="wz-q">${esc(step.q)}</h2>
+      ${step.hint ? `<p class="wz-hint">${esc(step.hint)}</p>` : ''}
+      ${body}
+      <div id="wzError" class="wz-error"></div>
+    </div>
+    <div class="wz-nav">
+      <button type="button" class="btn btn-ghost" ${wzStep === 0 ? 'style="visibility:hidden;"' : ''} onclick="wizardBack()">← 上一題</button>
+      ${isReview
+        ? `<button type="button" id="wzSubmit" class="btn btn-primary" style="min-height:46px;" onclick="wizardSubmit(this)">產出我的創業地圖</button>`
+        : `<button type="button" class="btn btn-primary" onclick="wizardNext()">下一題 →</button>`}
+    </div>`;
+
+  const inp = document.getElementById('wzInput');
+  if (inp) { inp.focus(); if (inp.type === 'text') inp.setSelectionRange(inp.value.length, inp.value.length); }
+}
+
+function wizardError(msg) {
+  const el = document.getElementById('wzError');
+  if (el) el.textContent = msg;
+}
+
+function wizardKey(e) {
+  if (e.key === 'Enter') { e.preventDefault(); wizardNext(); }
+}
+
+function wizardPickPreset(key) {
+  const idx = WZ_PRESETS.findIndex(p => p.key === key);
+  const hiddenBtn = document.querySelectorAll('.preset-btn')[idx];
+  applyIndustryPreset(key, hiddenBtn);
+  wzHeld = new Set();
+  wzUnsure = new Set();
+  setTimeout(() => { wzStep = 1; wizardRender(); }, 180);
+}
+
+function wizardMarkUnsure(stepKey) {
+  wzUnsure.add(stepKey);
+  if (stepKey === 'docs') {
+    wzHeld = new Set();
+    fetchDocCheck([]).then(d => renderDocWarning(d, document.getElementById('obDocWarning'), false)).catch(() => {});
+  } else {
+    const refVal = getPresetRefValue(stepKey);
+    wzSet(stepKey, refVal);
+  }
+  if (wzStep < WZ_STEPS.length - 1) {
+    wzStep += 1;
+    wizardRender();
+  }
+}
+
+function wizardPickChoice(id, v) {
+  wzSet(id, v);
+  if (id === 'obVenue') wzHeld = new Set();
+  document.querySelectorAll('#obWizard .wz-option').forEach(b => b.classList.toggle('selected', b.dataset.v === v));
+  setTimeout(() => wizardNext(), 180);
+}
+
+function wizardNext() {
+  const step = WZ_STEPS[wzStep];
+  if (step.type === 'preset' && !wzPreset && !wzVal('obBrand').trim()) {
+    wizardError('請先選擇一個經營模式');
+    return;
+  }
+  if (step.type === 'text') {
+    const v = document.getElementById('wzInput').value.trim();
+    if (!v) { wizardError('這一題需要填寫喔'); return; }
+    wzSet(step.key, v);
+    if (step.key === 'obIndustry') wzHeld = new Set();
+  }
+  if (step.type === 'number') {
+    const raw = document.getElementById('wzInput').value;
+    const n = Number(raw);
+    if (raw === '' || Number.isNaN(n)) { wizardError('請輸入數字'); return; }
+    if (n < (step.min ?? 0)) { wizardError(step.min > 0 ? '請輸入大於 0 的數字' : '數字不能是負的'); return; }
+    if (step.max && n > step.max) { wizardError(`請輸入 ${step.max} 以內的數字`); return; }
+    wzSet(step.key, n);
+  }
+  if (wzStep < WZ_STEPS.length - 1) {
+    wzStep += 1;
+    wizardRender();
+  }
+}
+
+function wizardBack() {
+  if (wzStep > 0) { wzStep -= 1; wizardRender(); }
+}
+
+async function wizardLoadDocs() {
+  try {
+    const data = await fetchDocCheck(Array.from(wzHeld));
+    wzDocItems = data.items || [];
+    const validIds = new Set(wzDocItems.map(i => i.id));
+    wzHeld = new Set(Array.from(wzHeld).filter(id => validIds.has(id)));
+    renderDocWarning(data, document.getElementById('obDocWarning'), false);
+    const box = document.getElementById('wzDocs');
+    if (!box) return;
+    if (!wzDocItems.length) {
+      box.innerHTML = '<div class="wz-hint">依你的產業與場地，目前沒有需要檢核的強制文件，直接按「下一題」即可。</div>';
+      return;
+    }
+    box.innerHTML = wzDocItems.map(it => `
+      <button type="button" class="wz-option wz-doc ${wzHeld.has(it.id) ? 'selected' : ''}" data-id="${esc(it.id)}" onclick="wizardToggleDoc(this)">
+        <span class="wz-opt-row"><span>${esc(it.label)}</span><span class="wz-check">${wzHeld.has(it.id) ? '✓' : ''}</span></span>
+        <small>${esc(it.agency)}・${esc(it.law)}</small>
+      </button>`).join('');
+  } catch (err) {
+    const box = document.getElementById('wzDocs');
+    if (box) box.innerHTML = '<div class="wz-hint">文件清單暫時無法載入，可直接按「下一題」。</div>';
+  }
+}
+
+async function wizardToggleDoc(btn) {
+  const id = btn.dataset.id;
+  wzUnsure.delete('docs');
+  if (wzHeld.has(id)) wzHeld.delete(id); else wzHeld.add(id);
+  const on = wzHeld.has(id);
+  btn.classList.toggle('selected', on);
+  btn.querySelector('.wz-check').textContent = on ? '✓' : '';
+  try {
+    renderDocWarning(await fetchDocCheck(Array.from(wzHeld)), document.getElementById('obDocWarning'), false);
+  } catch (err) { /* ignore */ }
+}
+
+async function wizardSubmit(btn) {
+  btn.disabled = true;
+  btn.textContent = '總顧問正在分析，約需 10～20 秒...';
+  try {
+    await handleOnboardingSubmit({ preventDefault() {} });
+    wzDone = true;
+    wizardRender();
+    const panel = document.getElementById('obReportPanel');
+    if (panel && window.innerWidth < 900) panel.scrollIntoView({ behavior: 'smooth' });
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = '產出我的創業地圖';
+    showToast('分析失敗，請稍後再試');
+  }
 }
 
 bootApp();

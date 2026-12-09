@@ -3,7 +3,7 @@
 """
 
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from agent_service.agents import supervisor_agent
 from agent_service.llm_client import llm_client
 from agent_service.state_store import state_store
-from agent_service.tools import calculate_cost_and_labor
+from agent_service.tools import VENUE_TYPES, calculate_cost_and_labor, check_document_readiness
 
 app = FastAPI(
     title="創途 StartupMap — 台灣新手創業 AI 總顧問平台 API",
@@ -73,6 +73,9 @@ class OnboardingRequest(BaseModel):
     industry: str = "餐飲烘焙（手作甜點網售）"
     channel: str = "IG 社群接單＋冷藏宅配"
     city: str = "新北市"
+    venue_type: str = ""
+    held_docs: List[str] = Field(default_factory=list)
+    unsure_fields: List[str] = Field(default_factory=list)
     stage: str = "籌備中（預計 1 個月內開賣）"
     startup_budget: float = 50000
     monthly_fixed_cost: float = 8500
@@ -91,7 +94,15 @@ class SimulatorRequest(BaseModel):
     weekly_work_hours: float
 
 
+class ComplianceCheckRequest(BaseModel):
+    venue_type: str = ""
+    industry: str = ""
+    held_docs: List[str] = Field(default_factory=list)
+    expected_monthly_revenue: float = 0
+
+
 class AdvisorAskRequest(BaseModel):
+    save_history: bool = True
     question: str
     image_base64: Optional[str] = None
     image_mime: Optional[str] = None
@@ -125,7 +136,10 @@ class PushNotifyRequest(BaseModel):
 
 @app.get("/", include_in_schema=False)
 async def serve_index() -> FileResponse:
-    return FileResponse(os.path.join(WEB_DIR, "index.html"))
+    return FileResponse(
+        os.path.join(WEB_DIR, "index.html"),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 
 @app.get("/api/v1/status")
@@ -208,6 +222,21 @@ async def submit_onboarding(req: OnboardingRequest) -> Dict[str, Any]:
     return {"roadmap": roadmap, "user": updated_user}
 
 
+@app.get("/api/v1/venue-types")
+async def get_venue_types() -> Dict[str, Any]:
+    return {"venue_types": VENUE_TYPES}
+
+
+@app.post("/api/v1/compliance/check")
+async def compliance_check(req: ComplianceCheckRequest) -> Dict[str, Any]:
+    return check_document_readiness(
+        venue_type=req.venue_type,
+        industry=req.industry,
+        held_docs=req.held_docs,
+        expected_monthly_revenue=req.expected_monthly_revenue,
+    )
+
+
 @app.post("/api/v1/cost/simulate")
 async def simulate_cost(req: SimulatorRequest) -> Dict[str, Any]:
     return calculate_cost_and_labor(
@@ -238,6 +267,9 @@ async def advisor_ask(req: AdvisorAskRequest) -> Dict[str, Any]:
     )
 
     auto_added_referral_todo = False
+    if not req.save_history:
+        result["auto_added_referral_todo"] = False
+        return result
     if result.get("referral", {}).get("needs_referral") and result.get("suggested_todo"):
         td = result["suggested_todo"]
         state_store.add_todo(

@@ -11,6 +11,7 @@ from agent_service.knowledge_base import knowledge_base
 from agent_service.llm_client import llm_client
 from agent_service.tools import (
     calculate_cost_and_labor,
+    check_document_readiness,
     evaluate_tax_threshold,
     match_government_subsidies,
 )
@@ -80,14 +81,20 @@ class TaxRegistrationAgent:
         image_mime: Optional[str] = None,
     ) -> Dict[str, Any]:
         is_service = any(k in profile.get("industry", "") for k in ["服務", "設計", "顧問", "接案", "教學"])
-        tax_eval = evaluate_tax_threshold(float(profile.get("expected_monthly_revenue", 65000)), is_service=is_service)
+        venue_type = profile.get("venue_type", "") or ""
+        tax_eval = evaluate_tax_threshold(
+            float(profile.get("expected_monthly_revenue", 65000)),
+            is_service=is_service,
+            venue_type=venue_type,
+        )
         docs = knowledge_base.search(question, categories=self.kb_categories, top_k=2)
         img_hint = "（使用者已附上單據影像，請一併辨識單據金額、憑證類型與報稅認列注意事項）" if image_base64 else ""
         prompt = (
+            f"營業場地型態：{venue_type or '未填寫'}\n"
             f"稅籍門檻評估：{tax_eval}\n"
             f"官方知識庫：\n{knowledge_base.format_for_prompt(docs)}\n\n"
             f"提問：{question} {img_hint}\n"
-            "請以繁體中文（180字內）清楚回答並標註法規依據。"
+            "請以繁體中文（180字內）清楚回答並標註法規依據，並結合營業場地型態說明能否免用統一發票。"
         )
         res = await llm_client.chat(
             self.system_prompt, prompt, temperature=0.2, image_base64=image_base64, image_mime=image_mime
@@ -128,7 +135,9 @@ class LegalComplianceAgent:
     ) -> Dict[str, Any]:
         docs = knowledge_base.search(question, categories=self.kb_categories, top_k=2)
         prompt = (
-            f"創業者產業：{profile.get('industry', '餐飲烘焙')} / 通路：{profile.get('channel', '網路販售')}\n"
+            f"創業者產業：{profile.get('industry', '餐飲烘焙')} / 通路：{profile.get('channel', '網路販售')}"
+            f" / 營業場地型態：{profile.get('venue_type') or '未填寫'}\n"
+            "若問題涉及的規範不在下列知識庫內，請先給通用方向，並明確標註『此項尚未收錄於官方知識庫，請以主管機關最新公告為準』。\n"
             f"官方知識庫：\n{knowledge_base.format_for_prompt(docs)}\n\n"
             f"提問：{question}\n"
             "請以繁體中文（180字內）列出具體合規動作、罰則警示與法條依據。"
@@ -196,11 +205,23 @@ class SupervisorAdvisorAgent:
             weekly_work_hours=float(profile.get("weekly_work_hours", 28)),
         )
         industry_str = profile.get("industry", "")
-        is_service = any(k in industry_str for k in ["服務", "設計", "顧問", "接案", "教學", "工作室"])
-        is_food = any(k in industry_str for k in ["餐飲", "甜點", "烘焙", "食品", "飲品", "咖啡", "小吃", "攤"])
+        is_service = any(k in industry_str for k in ["服務", "設計", "顧問", "接案", "教學", "工作室", "科技", "軟體"])
+        is_food = any(k in industry_str for k in ["餐飲", "甜點", "烘焙", "食品", "飲品", "咖啡", "小吃", "攤", "餐車"])
+        venue_type = profile.get("venue_type", "") or ""
+        held_docs = profile.get("held_docs") or []
+        doc_check = check_document_readiness(
+            venue_type=venue_type,
+            industry=industry_str,
+            held_docs=held_docs,
+            expected_monthly_revenue=float(profile.get("expected_monthly_revenue", 65000)),
+        )
         is_retail = any(k in industry_str for k in ["服飾", "選物", "電商", "零售", "網拍", "代購"])
 
-        tax_metrics = evaluate_tax_threshold(float(profile.get("expected_monthly_revenue", 65000)), is_service=is_service)
+        tax_metrics = evaluate_tax_threshold(
+            float(profile.get("expected_monthly_revenue", 65000)),
+            is_service=is_service,
+            venue_type=venue_type,
+        )
         subsidies = match_government_subsidies(
             city=profile.get("city", "新北市"),
             industry=industry_str,
@@ -387,6 +408,31 @@ class SupervisorAdvisorAgent:
             }
         )
 
+        # 缺少的證明文件 → 轉為待辦（食品登錄／標示／稅籍已有專屬待辦，不重複產生）
+        covered_ids = {"food_registration", "food_label", "tax_registration"}
+        for miss in doc_check["missing"]:
+            if miss["id"] in covered_ids:
+                continue
+            todos.append(
+                {
+                    "id": f"todo-{uuid.uuid4().hex[:6]}",
+                    "title": f"補齊缺漏文件：{miss['label']}",
+                    "category": "法規合規",
+                    "agency": miss["agency"],
+                    "due_date": (today + timedelta(days=8)).strftime("%Y-%m-%d"),
+                    "source_url": miss["url"],
+                    "source_label": miss["law"],
+                    "note": f"未備齊的風險：{miss['penalty']}",
+                    "completed": False,
+                    "proof_filename": "",
+                    "proof_note": "",
+                    "proof_image_preview": "",
+                    "completed_at": "",
+                    "postponed_count": 0,
+                    "last_notified_channel": "LINE",
+                }
+            )
+
         prompt_sys = (
             "你是台灣個人創業者的『總顧問 Agent』，核心使命是讓新手先拿到創業地圖，地雷在踩到前就被提醒。"
             "請根據健檢資料寫出一段專業、溫暖且一針見血的『創業地圖導航總評』（約 150~210 字，繁體中文）。"
@@ -395,16 +441,25 @@ class SupervisorAdvisorAgent:
             f"健檢問卷：{profile}\n"
             f"成本試算：{cost_metrics}\n"
             f"財稅評估：{tax_metrics}\n"
-            "請點出開賣前最關鍵的法規紅線、稅籍門檻與成本工時重點。"
+            f"文件齊備度：{doc_check['readiness_pct']}%，缺少：{[m['label'] for m in doc_check['missing']]}\n"
+            f"創業者表示「還不清楚（暫以同業參考值估算）」的項目：{profile.get('unsure_fields') or '無'}\n"
+            "請點出開賣前最關鍵的法規紅線、稅籍門檻與成本工時重點；若有標記「還不清楚」的項目，請提醒開賣前優先釐清這些預估數字。"
         )
         overview = await llm_client.chat(prompt_sys, prompt_user, temperature=0.3)
         if not overview:
+            unsure_list = profile.get("unsure_fields") or []
+            unsure_note = (
+                f"\n4. 待釐清預估項：你對「{'、'.join(unsure_list)}」暫以同業參考值試算，建議開賣前先向廠商詢價或用儀表板滑桿微調。"
+                if unsure_list
+                else ""
+            )
             overview = (
                 f"已完成「{profile.get('brand_name', '新創品牌')}」（{profile.get('city')}・{industry_str}）創業健檢分析！"
                 f"總顧問已協同成本試算、財稅登記、法規合規與品牌行銷四位專家，為你標出開賣前最關鍵的三道防線：\n"
                 f"1. 合規防線：7 天內請優先完成產業強制登錄／標示檢核與智慧局商標查詢，避開高額行政罰鍰與撞名風險；\n"
                 f"2. 財稅門檻：{tax_metrics['status']}；\n"
                 f"3. 獲利與工時：每月達 {cost_metrics.get('break_even_units_monthly')} 件即損益兩平（預估 {cost_metrics.get('payback_months') or '-'} 個月回本），真實時薪約 NT${cost_metrics.get('real_hourly_wage')}/時。"
+                f"{unsure_note}"
             )
 
         return {
@@ -412,6 +467,7 @@ class SupervisorAdvisorAgent:
             "advisor_overview": overview,
             "cost_metrics": cost_metrics,
             "tax_metrics": tax_metrics,
+            "doc_check": doc_check,
             "subsidies": subsidies,
             "todos": todos,
         }
@@ -419,14 +475,14 @@ class SupervisorAdvisorAgent:
     def route_question(self, question: str, has_receipt_image: bool = False) -> List[str]:
         q = question.lower()
         routed: List[str] = []
-        if any(k in q for k in ["成本", "損益", "回本", "定價", "毛利", "工時", "時薪", "租金", "預算", "算帳", "賠"]):
+        if any(k in q for k in ["成本", "改裝費", "攤位費", "損益", "回本", "定價", "毛利", "工時", "時薪", "租金", "預算", "算帳", "賠"]):
             routed.append("cost")
         if has_receipt_image or any(
             k in q for k in ["稅", "行號", "公司", "發票", "營登", "營業登記", "記帳", "收據", "單據", "統編", "國稅局", "補助", "貸款", "合夥", "勞報", "二代健保"]
         ):
             routed.append("tax")
         if any(
-            k in q for k in ["法規", "食安", "食品", "登錄", "非登不可", "商標", "搶註", "標示", "鑑賞期", "退貨", "消保", "罰", "合約", "契約", "合夥", "保險", "著作權"]
+            k in q for k in ["法規", "餐車", "攤車", "擺攤", "路權", "消防", "瓦斯", "改裝", "驗車", "食安", "食品", "登錄", "非登不可", "商標", "搶註", "標示", "鑑賞期", "退貨", "消保", "罰", "合約", "契約", "合夥", "保險", "著作權"]
         ):
             routed.append("legal")
         if any(k in q for k in ["行銷", "品牌", "社群", "文案", "ig", "貼文", "客源", "流量", "廣告", "預熱", "threads"]):

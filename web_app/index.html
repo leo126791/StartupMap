@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>創途 StartupMap — 台灣個人創業者 AI 總顧問平台</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261209g" />
 </head>
 <body>
 
@@ -185,70 +185,102 @@
     <div class="ob-container">
       <div style="margin-bottom:20px;">
         <h1 style="font-size:26px;font-weight:800;margin:0 0 6px;">建立你的第一年避雷創業地圖</h1>
-        <p style="margin:0;color:var(--text-muted);font-size:14.5px;">選擇快速產業範本或自訂你的營運條件，AI 總顧問將協同四大領域專家比對台灣法規、稅籍門檻與損益工時模型。</p>
+        <p style="margin:0;color:var(--text-muted);font-size:14.5px;">回答幾個簡單問題（約 2 分鐘），AI 總顧問將協同四大領域專家比對台灣法規、稅籍門檻與損益工時模型。</p>
       </div>
 
-      <!-- 四大常見新手創業範本 -->
-      <div class="preset-grid">
-        <button type="button" class="preset-btn selected" onclick="applyIndustryPreset('dessert', this)">
+      <!-- 五類經營模式範本（實體餐車與街邊餐車為資料最完整的示範） -->
+      <div class="preset-grid" style="display:none;">
+        <button type="button" class="preset-btn selected" onclick="applyIndustryPreset('truck', this)">
+          <span class="preset-tag">完整示範</span>
           <div class="preset-name">
-            <svg class="icon icon-sm" style="color:var(--brand);" viewBox="0 0 24 24"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M7 8v3"/><path d="M12 8v3"/><path d="M17 8v3"/></svg>
-            手作甜點網售
+            <svg class="icon icon-sm" style="color:var(--emerald);" viewBox="0 0 24 24"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+            實體餐車與街邊餐車
           </div>
-          <div class="preset-meta">IG 接單冷藏宅配・新北市・預算 5 萬</div>
+          <div class="preset-meta">市集／路邊擺攤・臺北市・預算 18 萬</div>
         </button>
-        <button type="button" class="preset-btn" onclick="applyIndustryPreset('drink', this)">
-          <div class="preset-name">
-            <svg class="icon icon-sm" style="color:var(--emerald);" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/></svg>
-            特色飲品攤車
-          </div>
-          <div class="preset-meta">市集擺攤＋外送・臺北市・預算 18 萬</div>
-        </button>
-        <button type="button" class="preset-btn" onclick="applyIndustryPreset('apparel', this)">
-          <div class="preset-name">
-            <svg class="icon icon-sm" style="color:var(--amber);" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-            服飾選物電商
-          </div>
-          <div class="preset-meta">蝦皮＋社群直播・臺中市・預算 12 萬</div>
-        </button>
-        <button type="button" class="preset-btn" onclick="applyIndustryPreset('studio', this)">
+        <button type="button" class="preset-btn" onclick="applyIndustryPreset('freelance', this)">
           <div class="preset-name">
             <svg class="icon icon-sm" style="color:#EC4899;" viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/></svg>
-            個人設計接案
+            個人接案與技能服務
           </div>
-          <div class="preset-meta">遠端商業設計勞務・高雄市・預算 6 萬</div>
+          <div class="preset-meta">遠端設計勞務・高雄市・預算 6 萬</div>
+          <span class="preset-tag">通用範本</span>
+        </button>
+        <button type="button" class="preset-btn" onclick="applyIndustryPreset('brand', this)">
+          <div class="preset-name">
+            <svg class="icon icon-sm" style="color:var(--amber);" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+            品牌電商與代購貿易
+          </div>
+          <div class="preset-meta">蝦皮＋社群直播・臺中市・預算 12 萬</div>
+          <span class="preset-tag">通用範本</span>
+        </button>
+        <button type="button" class="preset-btn" onclick="applyIndustryPreset('tech', this)">
+          <div class="preset-name">
+            <svg class="icon icon-sm" style="color:var(--brand);" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            科技新創與合夥團隊
+          </div>
+          <div class="preset-meta">軟體服務・合夥出資・臺北市・預算 30 萬</div>
+          <span class="preset-tag">通用範本</span>
+        </button>
+        <button type="button" class="preset-btn" onclick="applyIndustryPreset('ig', this)">
+          <div class="preset-name">
+            <svg class="icon icon-sm" style="color:#F97316;" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1"/></svg>
+            IG／網拍小本創業
+          </div>
+          <div class="preset-meta">IG 接單冷藏宅配・新北市・預算 5 萬</div>
+          <span class="preset-tag">通用範本</span>
         </button>
       </div>
 
       <div class="ob-layout">
         <!-- 左側健檢表單 -->
-        <form class="card" onsubmit="handleOnboardingSubmit(event)">
+        <!-- 逐題問答精靈（寫入下方隱藏表單欄位） -->
+        <div id="obWizard" class="card wizard-card"></div>
+
+        <form class="card" style="display:none;" onsubmit="handleOnboardingSubmit(event)">
           <h2 class="card-title">1. 品牌與營運模式</h2>
           <p class="card-desc">用於比對食藥署、國稅局、智慧財產局與縣市青創補助資格。</p>
 
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px;">
             <div class="field" style="grid-column:1 / -1;">
               <label for="obBrand">預計品牌／店名</label>
-              <input id="obBrand" value="微光半熟手作甜點" required />
+              <input id="obBrand" value="山霧茶研行動吧" required />
             </div>
             <div class="field">
               <label for="obIndustry">所屬產業類別</label>
-              <input id="obIndustry" value="餐飲烘焙（手作甜點網售）" required />
+              <input id="obIndustry" value="餐飲（實體餐車與街邊餐車）" oninput="refreshDocChecklist()" required />
             </div>
             <div class="field">
               <label for="obCity">營運所在縣市</label>
               <select id="obCity">
-                <option value="新北市" selected>新北市</option>
-                <option value="臺北市">臺北市</option>
+                <option value="臺北市" selected>臺北市</option>
+                <option value="新北市">新北市</option>
+                <option value="基隆市">基隆市</option>
                 <option value="桃園市">桃園市</option>
+                <option value="新竹市">新竹市</option>
+                <option value="新竹縣">新竹縣</option>
+                <option value="苗栗縣">苗栗縣</option>
                 <option value="臺中市">臺中市</option>
+                <option value="彰化縣">彰化縣</option>
+                <option value="南投縣">南投縣</option>
+                <option value="雲林縣">雲林縣</option>
+                <option value="嘉義市">嘉義市</option>
+                <option value="嘉義縣">嘉義縣</option>
                 <option value="臺南市">臺南市</option>
                 <option value="高雄市">高雄市</option>
+                <option value="屏東縣">屏東縣</option>
+                <option value="宜蘭縣">宜蘭縣</option>
+                <option value="花蓮縣">花蓮縣</option>
+                <option value="臺東縣">臺東縣</option>
+                <option value="澎湖縣">澎湖縣</option>
+                <option value="金門縣">金門縣</option>
+                <option value="連江縣">連江縣</option>
+
               </select>
             </div>
             <div class="field">
               <label for="obChannel">主要販售通路與收款</label>
-              <input id="obChannel" value="IG 社群接單＋冷藏宅配" required />
+              <input id="obChannel" value="週末市集展攤＋外送平台" required />
             </div>
             <div class="field">
               <label for="obStage">目前創業階段</label>
@@ -258,6 +290,17 @@
                 <option value="已小量試賣（尚未辦理登記）">已小量試賣（尚未辦理登記）</option>
               </select>
             </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label for="obVenue">營業場地型態</label>
+              <select id="obVenue" onchange="refreshDocChecklist()">
+                <option value="移動餐車／路邊流動攤" selected>移動餐車／路邊流動攤</option>
+                <option value="市集／商圈固定攤位">市集／商圈固定攤位</option>
+                <option value="百貨／商場快閃櫃">百貨／商場快閃櫃</option>
+                <option value="有門市的實體店面（一樓／街邊店）">有門市的實體店面（一樓／街邊店）</option>
+                <option value="居家工作室／無內用備料">居家工作室／無內用備料</option>
+              </select>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">不同場地的稅籍、食安與路權規範差異很大，總顧問會依此調整法規檢核。</div>
+            </div>
           </div>
 
           <h2 class="card-title">2. 成本定價與投入工時</h2>
@@ -266,29 +309,33 @@
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
             <div class="field">
               <label for="obBudget">啟動總預算 (NT$)</label>
-              <input id="obBudget" type="number" min="1000" value="50000" oninput="updateLiveObPreview()" required />
+              <input id="obBudget" type="number" min="1000" value="180000" oninput="updateLiveObPreview()" required />
             </div>
             <div class="field">
               <label for="obFixed">每月固定成本：設備/租金雜支 (NT$)</label>
-              <input id="obFixed" type="number" min="0" value="8500" oninput="updateLiveObPreview()" required />
+              <input id="obFixed" type="number" min="0" value="22000" oninput="updateLiveObPreview()" required />
             </div>
             <div class="field">
               <label for="obPrice">平均客單價 (NT$)</label>
-              <input id="obPrice" type="number" min="1" value="480" oninput="updateLiveObPreview()" required />
+              <input id="obPrice" type="number" min="1" value="75" oninput="updateLiveObPreview()" required />
             </div>
             <div class="field">
               <label for="obVarCost">每單原料＋包材變動成本 (NT$)</label>
-              <input id="obVarCost" type="number" min="0" value="175" oninput="updateLiveObPreview()" required />
+              <input id="obVarCost" type="number" min="0" value="24" oninput="updateLiveObPreview()" required />
             </div>
             <div class="field">
               <label for="obRevenue">預估初期月營收 (NT$)</label>
-              <input id="obRevenue" type="number" min="1000" value="65000" oninput="updateLiveObPreview()" required />
+              <input id="obRevenue" type="number" min="1000" value="115000" oninput="updateLiveObPreview();refreshDocChecklist();" required />
             </div>
             <div class="field">
               <label for="obHours">每週投入總工時（小時/週）</label>
-              <input id="obHours" type="number" min="1" max="120" value="28" oninput="updateLiveObPreview()" required />
+              <input id="obHours" type="number" min="1" max="120" value="42" oninput="updateLiveObPreview()" required />
             </div>
           </div>
+
+          <h2 class="card-title" style="margin-top:24px;">3. 目前已具備的證明文件</h2>
+          <p class="card-desc">勾選你已經備妥的登錄、許可與證明，系統會即時標出缺漏項目與未辦理的罰則。</p>
+          <div id="obDocChecklist" class="doc-checklist"></div>
 
           <button type="submit" id="btnRunOb" class="btn btn-primary btn-block" style="margin-top:22px;min-height:46px;font-size:15px;">
             <svg class="icon" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
@@ -319,10 +366,12 @@
             </div>
           </div>
 
+          <div id="obDocWarning"></div>
+
           <div id="obReportPanel" class="card">
             <h3 style="margin:0 0 8px;font-size:16px;">AI 總顧問與四大專家待命中</h3>
             <p style="margin:0 0 14px;font-size:13.5px;color:var(--text-muted);">
-              點擊左側「啟動總顧問分析」後，系統將同步調度<strong>成本試算、財稅登記、法規合規、品牌行銷</strong>四位專家，產出附帶官方出處與辦理期限的完整創業地圖。
+              回答完左側問題並按下「產出我的創業地圖」後，系統將同步調度<strong>成本試算、財稅登記、法規合規、品牌行銷</strong>四位專家，產出附帶官方出處與辦理期限的完整創業地圖。
             </p>
             <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--text-secondary);">
               <div style="display:flex;align-items:center;gap:8px;">
@@ -507,6 +556,8 @@
           <div class="dash-cols">
             <!-- 左欄：7天內到期急件 + 互動式定價與工時敏感度模擬器 -->
             <div>
+              <div id="dashDocCard"></div>
+
               <div class="card">
                 <div class="card-title">
                   <span>近期優先合規與開賣行動</span>
@@ -827,6 +878,6 @@
   <!-- Toast 通知容器 -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20261209g"></script>
 </body>
 </html>

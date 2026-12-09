@@ -58,11 +58,8 @@ class KnowledgeBase:
                 overlap = len(query_bg & doc_bg) / max(len(query_bg), 1)
                 score += overlap * 6.0
 
-            # 3. 若有指定領域，給予基礎保底分，確保子 Agent 一定能拿到該領域核心法源
-            if categories and doc.get("category") in categories:
-                score += 0.5
-
-            if score > 0.4:
+            # 3. 相關性門檻：沒有關鍵字命中且語意重疊過低時，不引用該條目（避免硬塞無關出處）
+            if score >= 1.2:
                 scored.append((score, doc))
 
         scored.sort(key=lambda x: x[0], reverse=True)

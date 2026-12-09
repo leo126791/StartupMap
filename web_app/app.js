@@ -6,6 +6,17 @@ let activeTodoFilter = 'all';
 let chatImageBase64 = null;
 let chatImageMime = null;
 let chatImageName = '';
+const todoAiReviews = {};
+
+function getTodoNotePlaceholder(title) {
+  const t = title || '';
+  if (/合約|報價單|著作權|契約/.test(t)) return '選填：輸入範本版本或備註（上傳圖片／PDF 可先請 AI 審閱條款）';
+  if (/食品業者登錄|非登不可/.test(t)) return '輸入食品業者登錄字號（如 F-123456789-00000-0）';
+  if (/責任險|保險|保單/.test(t)) return '輸入保單編號或保險有效期間';
+  if (/標示|過敏原/.test(t)) return '選填：輸入包材版本或上傳標示樣張供 AI 檢核';
+  if (/稅籍|營業登記|統編/.test(t)) return '輸入統一編號或國稅局核准文號';
+  return '輸入核准字號、收據編號或備註（選填）';
+}
 
 const INDUSTRY_PRESETS = {
   truck: {
@@ -881,14 +892,20 @@ function renderTodosPage() {
               <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                 <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
                   <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                  <span id="fileLbl_${td.id}">選擇收據或核准函檔案</span>
+                  <span id="fileLbl_${td.id}">選擇憑證／合約檔案（圖或 PDF）</span>
                   <input type="file" id="proofFile_${td.id}" accept="image/*,.pdf" style="display:none;" onchange="updateProofFileName('${td.id}', this)" />
                 </label>
-                <input type="text" id="proofNote_${td.id}" placeholder="輸入登錄字號或收據編號（如 F-123456789）" style="flex:1;min-width:190px;font-size:13px;padding:7px 11px;border:1px solid var(--border-strong);border-radius:8px;" />
+                <input type="text" id="proofNote_${td.id}" placeholder="${esc(getTodoNotePlaceholder(td.title))}" style="flex:1;min-width:190px;font-size:13px;padding:7px 11px;border:1px solid var(--border-strong);border-radius:8px;" />
               </div>
+
+              <div id="aiReviewBox_${td.id}">${todoAiReviews[td.id] ? buildAiReviewHtml(todoAiReviews[td.id]) : ''}</div>
 
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" id="btnReview_${td.id}" class="btn btn-primary btn-sm" onclick="reviewTodoProofWithAI('${td.id}')">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    AI 審閱憑證
+                  </button>
                   <button type="button" class="btn btn-emerald btn-sm" onclick="verifyCompleteTodo('${td.id}')">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
                     上傳核銷並更新地圖
@@ -924,6 +941,97 @@ function updateProofFileName(todoId, input) {
   const lbl = document.getElementById(`fileLbl_${todoId}`);
   if (lbl && input.files && input.files[0]) {
     lbl.textContent = input.files[0].name;
+  }
+}
+
+function buildAiReviewHtml(rev) {
+  if (!rev) return '';
+  const stateCls = rev.passed ? 'ok' : (rev.verdict === '憑證不符' ? 'danger' : 'warn');
+  const badgeCls = rev.passed ? 'badge-emerald' : (rev.verdict === '憑證不符' ? 'badge-crimson' : 'badge-amber');
+  const checksHtml = (rev.checks || []).map(c => `
+    <div class="ai-rev-row">
+      <span class="ai-rev-mark ${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'}</span>
+      <div>
+        <strong>${esc(c.item)}</strong>
+        ${c.detail ? `<div class="ai-rev-detail">${esc(c.detail)}</div>` : ''}
+      </div>
+    </div>
+  `).join('');
+  const suggHtml = (rev.missing_suggestions || []).length ? `
+    <div class="ai-rev-sugg">
+      <strong>建議補充項目：</strong>
+      <ul>${rev.missing_suggestions.map(s => `<li>${esc(s)}</li>`).join('')}</ul>
+    </div>
+  ` : '';
+  return `
+    <div class="ai-rev-card ${stateCls}">
+      <div class="ai-rev-head">
+        <span>AI 憑證審閱結果（${esc(rev.doc_kind || '憑證檢核')}）</span>
+        <span class="badge ${badgeCls}">${esc(rev.verdict || '')}</span>
+      </div>
+      ${rev.summary ? `<div class="ai-rev-sum">${esc(rev.summary)}</div>` : ''}
+      <div class="ai-rev-list">${checksHtml}</div>
+      ${suggHtml}
+      <div class="ai-rev-disc">${esc(rev.disclaimer || '')}</div>
+    </div>
+  `;
+}
+
+async function reviewTodoProofWithAI(todoId) {
+  const fileEl = document.getElementById(`proofFile_${todoId}`);
+  const noteEl = document.getElementById(`proofNote_${todoId}`);
+  const box = document.getElementById(`aiReviewBox_${todoId}`);
+  const btn = document.getElementById(`btnReview_${todoId}`);
+  const file = fileEl && fileEl.files && fileEl.files[0];
+
+  if (!file) {
+    showToast('請先點「選擇憑證／合約檔案」上傳圖片或 PDF');
+    return;
+  }
+  if (file.size > 6 * 1024 * 1024) {
+    showToast('檔案超過 6MB，請壓縮後再交由 AI 審閱');
+    return;
+  }
+
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'AI 讀檔審閱中...'; }
+  if (box) {
+    box.innerHTML = '<div class="ai-rev-card warn"><div class="ai-rev-sum">AI 正在讀取檔案內容並比對必備欄位與條款，請稍候...</div></div>';
+  }
+
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = ev => resolve(ev.target.result);
+      reader.onerror = () => reject(new Error('讀取檔案失敗'));
+      reader.readAsDataURL(file);
+    });
+    const base64 = String(dataUrl).split(',')[1] || '';
+    const mime = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+
+    const res = await fetch(`/api/v1/todos/${todoId}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file_base64: base64,
+        file_mime: mime,
+        filename: file.name,
+        proof_note: noteEl ? noteEl.value.trim() : '',
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || '審閱失敗');
+    const rev = data.review;
+    todoAiReviews[todoId] = rev;
+    if (box) box.innerHTML = buildAiReviewHtml(rev);
+    if (rev.extracted_note && noteEl && !noteEl.value.trim()) {
+      noteEl.value = rev.extracted_note;
+    }
+    showToast(rev.passed ? 'AI 審閱通過！可直接點擊「上傳核銷並更新地圖」' : `AI 審閱完成：${rev.verdict}`);
+  } catch (err) {
+    if (box) box.innerHTML = `<div class="ai-rev-card danger"><div class="ai-rev-sum">審閱失敗：${esc(err.message || '請稍後再試')}</div></div>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = origHtml; }
   }
 }
 

@@ -126,6 +126,13 @@ class CompleteTodoRequest(BaseModel):
     proof_image_preview: str = ""
 
 
+class ReviewTodoProofRequest(BaseModel):
+    file_base64: Optional[str] = None
+    file_mime: Optional[str] = None
+    filename: str = ""
+    proof_note: str = ""
+
+
 class PushNotifyRequest(BaseModel):
     channel: str = "LINE"
 
@@ -256,6 +263,7 @@ async def advisor_ask(req: AdvisorAskRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="請輸入問題或上傳單據照片")
     user_rec = state_store.get_current_user_record()
     profile = user_rec.get("profile") or {}
+    recent_history = (user_rec.get("chat_history") or [])[-8:]
     q_text = req.question.strip() or f"請協助檢核這張單據照片（{req.image_filename or '上傳憑證'}）的報稅與合規注意事項。"
 
     result = await supervisor_agent.ask_question(
@@ -264,6 +272,7 @@ async def advisor_ask(req: AdvisorAskRequest) -> Dict[str, Any]:
         image_base64=req.image_base64,
         image_mime=req.image_mime,
         image_filename=req.image_filename,
+        chat_history=recent_history,
     )
 
     auto_added_referral_todo = False
@@ -326,6 +335,24 @@ async def postpone_todo(todo_id: str) -> Dict[str, Any]:
         return {"ok": True, "user": user}
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/v1/todos/{todo_id}/review")
+async def review_todo_proof(todo_id: str, req: ReviewTodoProofRequest) -> Dict[str, Any]:
+    user_rec = state_store.get_current_user_record()
+    target = next((t for t in user_rec["todos"] if t["id"] == todo_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="找不到該筆待辦事項")
+
+    review = await supervisor_agent.review_todo_proof(
+        todo=target,
+        profile=user_rec.get("profile") or {},
+        file_base64=req.file_base64,
+        file_mime=req.file_mime,
+        filename=req.filename,
+        proof_note=req.proof_note,
+    )
+    return {"ok": True, "todo_id": todo_id, "review": review}
 
 
 @app.post("/api/v1/todos/{todo_id}/complete")

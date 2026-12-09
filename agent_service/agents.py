@@ -17,6 +17,47 @@ from agent_service.tools import (
 )
 
 
+def _format_chat_history(chat_history: Optional[List[Dict[str, Any]]], max_msgs: int = 6) -> str:
+    """將近期對話整理成精簡文字，提供各 Agent 多輪上下文記憶。"""
+    if not chat_history:
+        return "（無先前對話）"
+    lines: List[str] = []
+    for msg in chat_history[-max_msgs:]:
+        role = "創業者" if msg.get("role") == "user" else "總顧問"
+        text = str(msg.get("content", "")).strip().replace("\n", " ")
+        if len(text) > 220:
+            text = text[:220] + "…"
+        if text:
+            lines.append(f"- {role}：{text}")
+    return "\n".join(lines) if lines else "（無先前對話）"
+
+
+def _build_profile_doc_context(profile: Dict[str, Any]) -> str:
+    """彙整創業者已備文件、尚缺文件與「還不清楚」的估算欄位，讓聊天室 Agent 同步掌握狀態。"""
+    venue_type = profile.get("venue_type", "") or ""
+    industry = profile.get("industry", "") or ""
+    held_docs = profile.get("held_docs") or []
+    unsure_fields = profile.get("unsure_fields") or []
+    revenue = float(profile.get("expected_monthly_revenue", 65000) or 65000)
+
+    doc_check = check_document_readiness(
+        venue_type=venue_type,
+        industry=industry,
+        held_docs=held_docs,
+        expected_monthly_revenue=revenue,
+    )
+    held_labels = [i["label"] for i in doc_check["items"] if i["held"]]
+    missing_labels = [i["label"] for i in doc_check["missing"]]
+    parts = [
+        f"營業場地型態：{venue_type or '未填寫'}",
+        f"已備妥文件：{('、'.join(held_labels)) if held_labels else '目前無已勾選項目'}",
+        f"尚缺強制文件：{('、'.join(missing_labels)) if missing_labels else '目前無缺漏'}",
+    ]
+    if unsure_fields:
+        parts.append(f"創業者標記「還不清楚（暫以同業參考值估算）」的項目：{'、'.join(unsure_fields)}")
+    return "\n".join(parts)
+
+
 class CostEstimationAgent:
     agent_id = "cost"
     name = "成本試算"
@@ -33,6 +74,8 @@ class CostEstimationAgent:
         profile: Dict[str, Any],
         image_base64: Optional[str] = None,
         image_mime: Optional[str] = None,
+        history_block: str = "",
+        doc_context: str = "",
     ) -> Dict[str, Any]:
         calc = calculate_cost_and_labor(
             startup_budget=float(profile.get("startup_budget", 50000)),
@@ -45,10 +88,12 @@ class CostEstimationAgent:
         docs = knowledge_base.search(question, categories=self.kb_categories, top_k=1)
         prompt = (
             f"創業者財務輪廓：{profile}\n"
+            f"文件與預估狀態：\n{doc_context or _build_profile_doc_context(profile)}\n"
             f"Python 損益兩平與工時精算：{calc}\n"
+            f"近期對話脈絡：\n{history_block or '（無先前對話）'}\n"
             f"參考知識庫：\n{knowledge_base.format_for_prompt(docs)}\n\n"
-            f"提問：{question}\n"
-            "請以繁體中文（160字內）給出具體數字解讀與優化建議。"
+            f"最新提問：{question}\n"
+            "請以繁體中文（160字內）結合對話上下文給出具體數字解讀與優化建議；若涉及創業者標記「還不清楚」的參考估算項，請提醒先確認實際報價。"
         )
         res = await llm_client.chat(
             self.system_prompt, prompt, temperature=0.2, image_base64=image_base64, image_mime=image_mime
@@ -79,6 +124,8 @@ class TaxRegistrationAgent:
         profile: Dict[str, Any],
         image_base64: Optional[str] = None,
         image_mime: Optional[str] = None,
+        history_block: str = "",
+        doc_context: str = "",
     ) -> Dict[str, Any]:
         is_service = any(k in profile.get("industry", "") for k in ["服務", "設計", "顧問", "接案", "教學"])
         venue_type = profile.get("venue_type", "") or ""
@@ -87,14 +134,22 @@ class TaxRegistrationAgent:
             is_service=is_service,
             venue_type=venue_type,
         )
+        subsidies = match_government_subsidies(
+            city=profile.get("city", "臺北市"),
+            industry=profile.get("industry", ""),
+            startup_budget=float(profile.get("startup_budget", 50000) or 50000),
+        )
         docs = knowledge_base.search(question, categories=self.kb_categories, top_k=2)
         img_hint = "（使用者已附上單據影像，請一併辨識單據金額、憑證類型與報稅認列注意事項）" if image_base64 else ""
         prompt = (
-            f"營業場地型態：{venue_type or '未填寫'}\n"
+            f"所在縣市：{profile.get('city', '未填寫')}\n"
+            f"文件與預估狀態：\n{doc_context or _build_profile_doc_context(profile)}\n"
             f"稅籍門檻評估：{tax_eval}\n"
+            f"適用地方青創補助資源：{subsidies}\n"
+            f"近期對話脈絡：\n{history_block or '（無先前對話）'}\n"
             f"官方知識庫：\n{knowledge_base.format_for_prompt(docs)}\n\n"
-            f"提問：{question} {img_hint}\n"
-            "請以繁體中文（180字內）清楚回答並標註法規依據，並結合營業場地型態說明能否免用統一發票。"
+            f"最新提問：{question} {img_hint}\n"
+            "請以繁體中文（180字內）結合對話上下文、已備／缺漏文件與場地型態清楚回答，並標註法規依據。"
         )
         res = await llm_client.chat(
             self.system_prompt, prompt, temperature=0.2, image_base64=image_base64, image_mime=image_mime
@@ -132,15 +187,18 @@ class LegalComplianceAgent:
         profile: Dict[str, Any],
         image_base64: Optional[str] = None,
         image_mime: Optional[str] = None,
+        history_block: str = "",
+        doc_context: str = "",
     ) -> Dict[str, Any]:
         docs = knowledge_base.search(question, categories=self.kb_categories, top_k=2)
         prompt = (
-            f"創業者產業：{profile.get('industry', '餐飲烘焙')} / 通路：{profile.get('channel', '網路販售')}"
-            f" / 營業場地型態：{profile.get('venue_type') or '未填寫'}\n"
+            f"創業者產業：{profile.get('industry', '餐飲烘焙')} / 通路：{profile.get('channel', '網路販售')}\n"
+            f"文件與預估狀態：\n{doc_context or _build_profile_doc_context(profile)}\n"
+            f"近期對話脈絡：\n{history_block or '（無先前對話）'}\n"
             "若問題涉及的規範不在下列知識庫內，請先給通用方向，並明確標註『此項尚未收錄於官方知識庫，請以主管機關最新公告為準』。\n"
             f"官方知識庫：\n{knowledge_base.format_for_prompt(docs)}\n\n"
-            f"提問：{question}\n"
-            "請以繁體中文（180字內）列出具體合規動作、罰則警示與法條依據。"
+            f"最新提問：{question}\n"
+            "請以繁體中文（180字內）結合創業者已備／尚缺文件與對話上下文，列出具體合規動作、罰則警示與法條依據。"
         )
         res = await llm_client.chat(
             self.system_prompt, prompt, temperature=0.2, image_base64=image_base64, image_mime=image_mime
@@ -166,13 +224,16 @@ class BrandMarketingAgent:
         profile: Dict[str, Any],
         image_base64: Optional[str] = None,
         image_mime: Optional[str] = None,
+        history_block: str = "",
+        doc_context: str = "",
     ) -> Dict[str, Any]:
         docs = knowledge_base.search(question, categories=self.kb_categories, top_k=1)
         prompt = (
-            f"品牌：{profile.get('brand_name', '新創品牌')}（{profile.get('industry')} / {profile.get('channel')}）\n"
+            f"品牌：{profile.get('brand_name', '新創品牌')}（{profile.get('industry')} / {profile.get('channel')} / {profile.get('venue_type', '')}）\n"
+            f"近期對話脈絡：\n{history_block or '（無先前對話）'}\n"
             f"行銷知識庫：\n{knowledge_base.format_for_prompt(docs)}\n\n"
-            f"提問：{question}\n"
-            "請在 180 字內給出冷啟動排程與一段吸睛社群貼文草稿。"
+            f"最新提問：{question}\n"
+            "請在 180 字內結合對話上下文給出冷啟動排程與一段吸睛社群貼文草稿。"
         )
         res = await llm_client.chat(
             self.system_prompt, prompt, temperature=0.5, image_base64=image_base64, image_mime=image_mime
@@ -472,7 +533,12 @@ class SupervisorAdvisorAgent:
             "todos": todos,
         }
 
-    def route_question(self, question: str, has_receipt_image: bool = False) -> List[str]:
+    def route_question(
+        self,
+        question: str,
+        has_receipt_image: bool = False,
+        chat_history: Optional[List[Dict[str, Any]]] = None,
+    ) -> List[str]:
         q = question.lower()
         routed: List[str] = []
         if any(k in q for k in ["成本", "改裝費", "攤位費", "損益", "回本", "定價", "毛利", "工時", "時薪", "租金", "預算", "算帳", "賠"]):
@@ -482,11 +548,16 @@ class SupervisorAdvisorAgent:
         ):
             routed.append("tax")
         if any(
-            k in q for k in ["法規", "餐車", "攤車", "擺攤", "路權", "消防", "瓦斯", "改裝", "驗車", "食安", "食品", "登錄", "非登不可", "商標", "搶註", "標示", "鑑賞期", "退貨", "消保", "罰", "合約", "契約", "合夥", "保險", "著作權"]
+            k in q for k in ["法規", "餐車", "攤車", "擺攤", "路權", "消防", "瓦斯", "改裝", "驗車", "食安", "食品", "登錄", "非登不可", "商標", "搶註", "標示", "鑑賞期", "退貨", "消保", "罰", "合約", "契約", "合夥", "保險", "著作權", "文件", "缺漏", "健檢"]
         ):
             routed.append("legal")
         if any(k in q for k in ["行銷", "品牌", "社群", "文案", "ig", "貼文", "客源", "流量", "廣告", "預熱", "threads"]):
             routed.append("marketing")
+        if not routed and chat_history:
+            for prev in reversed(chat_history):
+                if prev.get("role") == "assistant" and prev.get("routed_agents"):
+                    routed = list(prev["routed_agents"])
+                    break
         if not routed:
             routed = ["tax", "legal"]
         return routed
@@ -544,14 +615,22 @@ class SupervisorAdvisorAgent:
         image_base64: Optional[str] = None,
         image_mime: Optional[str] = None,
         image_filename: str = "",
+        chat_history: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
-        routed_ids = self.route_question(question, has_receipt_image=bool(image_base64))
+        routed_ids = self.route_question(
+            question,
+            has_receipt_image=bool(image_base64),
+            chat_history=chat_history,
+        )
         agent_map = {
             "cost": self.cost_agent,
             "tax": self.tax_agent,
             "legal": self.legal_agent,
             "marketing": self.marketing_agent,
         }
+
+        history_block = _format_chat_history(chat_history)
+        doc_context = _build_profile_doc_context(profile)
 
         sub_results: List[Dict[str, str]] = []
         citations_by_id: Dict[str, Dict[str, Any]] = {}
@@ -563,6 +642,8 @@ class SupervisorAdvisorAgent:
                 profile=profile,
                 image_base64=image_base64,
                 image_mime=image_mime,
+                history_block=history_block,
+                doc_context=doc_context,
             )
             sub_results.append({"agent_id": aid, "agent_name": ag.name, "opinion": res["opinion"]})
             for doc in res["citations"]:
@@ -573,10 +654,12 @@ class SupervisorAdvisorAgent:
 
         synth_sys = (
             "你是台灣創業者的『總顧問 Agent』。請將底下專業子 Agent 的意見與官方法源整合成結構清晰、專業好讀的繁體中文建議（約 200~300 字），"
-            "可使用條列重點與粗體標示關鍵數字與法規條文。若有上傳單據照片，請先說明單據憑證檢核結論。"
+            "可使用條列重點與粗體標示關鍵數字與法規條文。請承接先前的對話脈絡，不要重複已經回答過的基本背景；若有上傳單據照片，請先說明單據憑證檢核結論。"
         )
         synth_user = (
-            f"使用者提問：{question}\n"
+            f"近期對話脈絡：\n{history_block}\n"
+            f"創業者文件與預估狀態：\n{doc_context}\n"
+            f"使用者最新提問：{question}\n"
             f"上傳單據檔名：{image_filename or '無'}\n"
             f"專家子 Agent 分析：{sub_results}\n"
             f"真人轉介評估：{referral}\n"
@@ -637,6 +720,163 @@ class SupervisorAdvisorAgent:
                 f"建議下一步優先處理：{next_item['title']}（主管機關：{next_item['agency']}，期限：{next_item['due_date']}）。"
             )
         return tip
+
+    async def review_todo_proof(
+        self,
+        todo: Dict[str, Any],
+        profile: Dict[str, Any],
+        file_base64: Optional[str] = None,
+        file_mime: Optional[str] = None,
+        filename: str = "",
+        proof_note: str = "",
+    ) -> Dict[str, Any]:
+        """
+        【憑證與合約 AI 審閱】針對行動清單上傳之圖片／PDF 憑證（合約範本、食品登錄核准函、保單、稅籍／標示等）進行逐項檢核。
+        """
+        title = todo.get("title", "")
+        if any(k in title for k in ["合約", "報價單", "著作權", "契約"]):
+            doc_kind = "專案報價單與合約範本"
+            checklist = [
+                "明確記載專案工作範圍、交付項目與總價",
+                "訂金比例（建議 30%～50%）與尾款付款條件",
+                "修改次數上限與超次加價規則",
+                "著作財產權歸屬條款（依著作權法第11、12條明定歸屬與授權範圍）",
+            ]
+        elif any(k in title for k in ["食品業者登錄", "非登不可"]):
+            doc_kind = "食藥署食品業者登錄（非登不可）證明"
+            checklist = [
+                "登錄字號清晰可辨（如縣市英文字母開頭＋9碼＋5碼＋1碼）",
+                "業者或商號名稱與品牌一致",
+                "登錄業別符合實際營運（餐飲／製造／販售）",
+                "已完成年度確認或仍在有效期間",
+            ]
+        elif any(k in title for k in ["責任險", "保險", "保單"]):
+            doc_kind = "產品責任險保單"
+            checklist = [
+                "險種確認為「產品責任保險」",
+                "被保險人名稱與商號／負責人一致",
+                "保險期間尚未過期",
+                "載明承保產品範圍與保險金額",
+            ]
+        elif any(k in title for k in ["標示", "過敏原"]):
+            doc_kind = "食品／商品中文標示樣張"
+            checklist = [
+                "標示品名、內容物成分（依含量由高到低排序）與淨重／容量",
+                "標示國內負責廠商名稱、電話與地址及原產地",
+                "標示有效日期與法定過敏原醒語（如牛奶、蛋、堅果、麩質等）",
+                "網購冷藏／生鮮食品已載明不適用消保法 7 日猶豫期告知",
+            ]
+        elif any(k in title for k in ["稅籍", "營業登記", "統編", "收據"]):
+            doc_kind = "稅籍登記／營業憑證"
+            checklist = [
+                "載明統一編號或國稅局核准文號",
+                "營業人名稱與設籍地址清晰可辨",
+                "載明課稅方式（免用統一發票或使用統一發票）",
+            ]
+        else:
+            doc_kind = f"「{title}」相關證明文件"
+            checklist = [
+                "文件內容確實與本項待辦主題相符（非空白或無關圖片）",
+                "核發單位、廠商或簽署雙方名稱清楚可辨",
+                "包含有效日期、申辦日期或編號等可追溯資訊",
+                "無明顯缺漏欄位或模糊無法辨識之處",
+            ]
+
+        disclaimer = "AI 審閱僅協助核對必備欄位與條款是否齊全，不取代律師、會計師或主管機關正式審查。"
+        engine_status = llm_client.get_status()
+
+        if not file_base64:
+            return {
+                "reviewed": False,
+                "passed": False,
+                "verdict": "請先選擇檔案",
+                "doc_kind": doc_kind,
+                "summary": "尚未選擇圖片或 PDF 檔案，請先點「選擇檔案」後再進行 AI 審閱。",
+                "checks": [{"item": c, "ok": False, "detail": "尚未提供檔案"} for c in checklist],
+                "missing_suggestions": ["請上傳圖片（JPG/PNG/WebP）或 PDF 檔案進行審閱。"],
+                "extracted_note": proof_note,
+                "disclaimer": disclaimer,
+                "engine": engine_status,
+            }
+
+        if not llm_client.is_live_ready() or engine_status.get("provider") != "gemini":
+            reason = (
+                "目前為離線示範模式（尚未設定 Gemini API Key），無法讀取圖片或 PDF 檔案內容。"
+                if not llm_client.is_live_ready()
+                else f"目前使用 {engine_status.get('display_name')}，本地文字模型無法直接讀取影像或掃描 PDF；請切換至 Google Gemini 引擎以啟用 AI 讀檔審閱。"
+            )
+            return {
+                "reviewed": False,
+                "passed": False,
+                "verdict": "無法自動讀檔",
+                "doc_kind": doc_kind,
+                "summary": reason,
+                "checks": [{"item": c, "ok": False, "detail": "請人工核對確認"} for c in checklist],
+                "missing_suggestions": ["可於右上角「AI 引擎」設定 Gemini API Key 啟用讀檔審閱，或自行核對上述清單後直接核銷。"],
+                "extracted_note": proof_note,
+                "disclaimer": disclaimer,
+                "engine": engine_status,
+            }
+
+        sys_prompt = (
+            "你是台灣創業合規審閱專家。請嚴格檢視使用者上傳的檔案（圖片或 PDF）是否符合指定待辦事項的檢核清單。"
+            "若檔案模糊、空白或與待辦完全無關，務必判定 passed=false 並 verdict='憑證不符'，切勿捏造檔案中未出現的字號或條款。"
+            "只回傳合法 JSON，格式如下："
+            '{"passed": true/false, "verdict": "審閱通過"|"建議補件修正"|"憑證不符", '
+            '"summary": "80字內結論", '
+            '"checks": [{"item": "檢核項", "ok": true/false, "detail": "看到的原文摘要或缺失說明(40字內)"}], '
+            '"missing_suggestions": ["若缺漏，具體建議補上的條款或文件內容"], '
+            '"extracted_note": "辨識出的字號/保單號/關鍵日期摘要，沒有就回傳空字串"}'
+        )
+        usr_prompt = (
+            f"待辦事項：{title}\n"
+            f"主管機關：{todo.get('agency', '')}\n"
+            f"文件類型：{doc_kind}\n"
+            f"品牌輪廓：{profile.get('brand_name', '')}（{profile.get('industry', '')}／{profile.get('venue_type', '')}）\n"
+            f"上傳檔名：{filename}\n"
+            f"使用者備註：{proof_note or '無'}\n"
+            f"請逐項檢核以下 {len(checklist)} 點並輸出 JSON：\n"
+            + "\n".join(f"{idx}. {c}" for idx, c in enumerate(checklist, 1))
+        )
+
+        raw = await llm_client.chat(
+            sys_prompt,
+            usr_prompt,
+            temperature=0.1,
+            expect_json=True,
+            image_base64=file_base64,
+            image_mime=file_mime,
+        )
+        parsed = llm_client.parse_json_safely(raw)
+        if not parsed or not isinstance(parsed, dict):
+            return {
+                "reviewed": False,
+                "passed": False,
+                "verdict": "審閱失敗",
+                "doc_kind": doc_kind,
+                "summary": "AI 讀取檔案時發生暫時性錯誤（可能是檔案過大或 API 逾時），請壓縮檔案後重試或人工核對後核銷。",
+                "checks": [{"item": c, "ok": False, "detail": "未能完成自動判讀"} for c in checklist],
+                "missing_suggestions": ["請確認檔案大小在 5MB 以內、文字清晰後重試。"],
+                "extracted_note": proof_note,
+                "disclaimer": disclaimer,
+                "engine": engine_status,
+            }
+
+        checks = parsed.get("checks") or []
+        passed = bool(parsed.get("passed"))
+        verdict = parsed.get("verdict") or ("審閱通過" if passed else "建議補件修正")
+        return {
+            "reviewed": True,
+            "passed": passed,
+            "verdict": verdict,
+            "doc_kind": doc_kind,
+            "summary": parsed.get("summary") or "",
+            "checks": checks,
+            "missing_suggestions": parsed.get("missing_suggestions") or [],
+            "extracted_note": parsed.get("extracted_note") or proof_note,
+            "disclaimer": disclaimer,
+            "engine": engine_status,
+        }
 
 
 supervisor_agent = SupervisorAdvisorAgent()

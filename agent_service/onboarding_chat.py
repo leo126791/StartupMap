@@ -15,7 +15,12 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from agent_service import cost_answer, market_answer, type_answer
+from agent_service import health_numbers as hn
+from agent_service.kb_updater import kb_updater
+from agent_service.knowledge_base import knowledge_base
 from agent_service.llm_client import llm_client
+from agent_service.products import apply_products, clean_products, edit_by_text, parse_text, products_reply
 
 # 依序要問到的資料（slot），label 顯示在右側「創業地圖草稿」
 SLOTS: List[Dict[str, str]] = [
@@ -76,7 +81,8 @@ SYSTEM_PROMPT = """你是「創途 Startup Compass」的總顧問 Agent，正在
     "unit_variable_cost": 數字,
     "monthly_fixed_cost": 數字,
     "weekly_work_hours": 數字,
-    "daily_units": 數字
+    "daily_units": 數字,
+    "products": [{"name": "品名", "price": 售價, "cost": 每份成本, "units": 每天賣幾份或 null}]（使用者說了兩樣以上商品的售價和成本才填，否則 null）
   },
   "considerations": ["這輪提醒的事，每項 20 字內", "..."]
 }"""
@@ -102,6 +108,7 @@ def missing_slots(profile: Dict[str, Any]) -> List[str]:
 def _parse_numbers(text: str) -> List[float]:
     """把「30 萬」「1.5萬」「80 元」「2,000」轉成數字"""
     nums: List[float] = []
+    text = hn.normalize(text)
     for m in re.finditer(r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*(萬|千|k|K)?", text):
         val = float(m.group(1).replace(",", ""))
         unit = m.group(2)
@@ -179,12 +186,13 @@ def _margin_text(p: Dict[str, Any]) -> Tuple[Optional[float], str]:
 # 沒接 AI 時的固定追問流程
 # =====================================================================
 
-def _fallback_turn(user_text: str, profile: Dict[str, Any], turn_no: int = 0) -> Tuple[str, Dict[str, Any], List[str]]:
+def _fallback_turn(user_text: str, profile: Dict[str, Any], turn_no: int = 0,
+                   picked: Optional[Dict[str, Any]] = None, per_day: Optional[float] = None) -> Tuple[str, Dict[str, Any], List[str]]:
     before_missing = missing_slots(profile)
     asked = before_missing[0] if before_missing else None
     if asked is None:
-        return _edit_turn(user_text, profile, turn_no)
-    updates: Dict[str, Any] = {}
+        return _edit_turn(user_text, profile, turn_no, picked)
+    updates: Dict[str, Any] = dict(picked or {})
     notes: List[str] = []
     comment = ""
 
@@ -234,12 +242,13 @@ def _fallback_turn(user_text: str, profile: Dict[str, Any], turn_no: int = 0) ->
             updates["unit_variable_cost"] = nums[1]
     elif asked == "unit_variable_cost" and nums:
         updates["unit_variable_cost"] = nums[0]
-    elif asked == "monthly_fixed_cost" and nums:
-        updates["monthly_fixed_cost"] = nums[0]
-    elif asked == "weekly_work_hours" and nums:
-        updates["weekly_work_hours"] = nums[0]
-    elif asked == "daily_units" and nums:
-        updates["daily_units"] = nums[0]
+    elif asked in updates:
+        pass                                  # 程式已經抓到這題的答案
+    elif asked == "weekly_work_hours" and per_day:
+        comment = f"每天 {per_day:g} 小時，那**一週大概做幾天**？（例如：一週 6 天）"
+        return comment, _merge(profile, updates), notes
+    elif asked in ("monthly_fixed_cost", "weekly_work_hours", "daily_units") and nums:
+        updates[asked] = nums[0]
     elif asked and asked not in ("idea",) and not nums and not updates:
         comment = "我沒抓到數字，可以直接給我一個大概的數字嗎？抓個範圍也可以。"
 
@@ -282,7 +291,7 @@ def _fallback_turn(user_text: str, profile: Dict[str, Any], turn_no: int = 0) ->
                 )
                 notes.append("售價低於成本，先調整定價")
             elif m < 50:
-                comment += f"\n\n每份毛利率約 **{mtxt}**，餐飲業偏低，扣掉租金和人力可能很難賺。可以想想**提高客單價或做加購組合**。"
+                comment += f"\n\n每份毛利率約 **{mtxt}**，扣掉租金和人力可能不好賺。可以想想**提高客單價或做加購組合**。"
                 notes.append("毛利偏低，檢討定價")
             else:
                 comment += f"\n\n每份毛利率約 **{mtxt}**，還不錯。"
@@ -342,7 +351,7 @@ DEMO_TIPS: Dict[str, List[str]] = {
 }
 
 
-def _edit_turn(user_text: str, profile: Dict[str, Any], turn_no: int) -> Tuple[str, Dict[str, Any], List[str]]:
+def _edit_turn(user_text: str, profile: Dict[str, Any], turn_no: int, picked: Optional[Dict[str, Any]] = None) -> Tuple[str, Dict[str, Any], List[str]]:
     """資料都齊了之後：讓使用者用一句話調整數字或店型；聽不懂的話給一則新的提醒，不重複同一句"""
     updates: Dict[str, Any] = {}
     st = _detect_store_type(user_text)
@@ -361,6 +370,9 @@ def _edit_turn(user_text: str, profile: Dict[str, Any], turn_no: int) -> Tuple[s
     hits.sort()
     for (_, key), val in zip(hits, nums):
         updates[key] = val
+    if picked:
+        # 這句話講的是工時、份數或固定支出，以程式抓到的為準
+        updates = {k: v for k, v in updates.items() if k in ("store_type", "city", "startup_budget")} | picked
 
     new_profile = _merge(profile, updates)
     store = new_profile.get("store_type") or "店面"
@@ -374,7 +386,7 @@ def _edit_turn(user_text: str, profile: Dict[str, Any], turn_no: int) -> Tuple[s
         reply = "好，幫你改好了：" + "、".join(changed) + "。右邊的試算已經跟著更新。"
         m, mtxt = _margin_text(new_profile)
         if m is not None and m < 50:
-            reply += f"\n\n毛利率現在約 **{mtxt}**，餐飲業偏低，要留意定價。"
+            reply += f"\n\n毛利率現在約 **{mtxt}**，扣掉租金和人力可能不好賺，要留意定價。"
         reply += "\n\n還想調整別的就直接說，沒問題的話按右邊「**產出我的創業地圖**」。"
         return reply, new_profile, []
 
@@ -388,6 +400,23 @@ def _edit_turn(user_text: str, profile: Dict[str, Any], turn_no: int) -> Tuple[s
     )
     return reply, new_profile, []
 
+
+def _products_turn(user_text: str, profile: Dict[str, Any], lead: str) -> Tuple[str, Dict[str, Any], List[str]]:
+    """沒接 AI 時，這一輪在講商品表：先回應商品，再接著問下一題"""
+    updates = {"store_type": _detect_store_type(user_text), "city": _detect_city(user_text)}
+    new_profile = dict(profile)
+    for k, v in updates.items():
+        if v and not _is_filled(new_profile, k):
+            new_profile[k] = v
+    if not _is_filled(new_profile, "idea"):
+        new_profile["idea"] = "、".join(p["name"] for p in new_profile["products"])[:40]
+    remaining = missing_slots(new_profile)
+    tail = QUESTIONS[remaining[0]] if remaining else "資料夠了！按右邊的「**產出我的創業地圖**」就可以了。"
+    if remaining and remaining[0] == "daily_units":
+        tail = "最後一題：這些商品加起來，**一天總共大概能賣幾份**？"
+    return f"{lead}\n\n{tail}", new_profile, []
+
+
 # =====================================================================
 # 主流程
 # =====================================================================
@@ -398,6 +427,59 @@ def _transcript(messages: List[Dict[str, str]]) -> str:
         who = "使用者" if m.get("role") == "user" else "總顧問"
         lines.append(f"{who}：{m.get('content', '')}")
     return "\n".join(lines)
+
+
+def _live_reply(reply, before, after, last_replies, remaining, hours, per_day, product_msg) -> str:
+    """AI 負責聊天；記了什麼數字、下一題問什麼，由程式寫，才不會跟右邊的資料對不起來"""
+    parts: List[str] = []
+    if product_msg:
+        parts.append(product_msg)
+    skip = {"unit_price", "unit_variable_cost"} if product_msg else set()
+    labels = {"startup_budget": ("開店預算", "元"), "unit_price": ("售價", "元"), "unit_variable_cost": ("每份成本", "元"),
+              "monthly_fixed_cost": ("每月固定支出", "元"), "weekly_work_hours": ("每週工時", "小時"), "daily_units": ("每天", "份")}
+    got = []
+    for k, (name, unit) in labels.items():
+        if k in skip or after.get(k) is None or after.get(k) == before.get(k):
+            continue
+        txt = f"{name} **{float(after[k]):,.0f} {unit}**"
+        if k == "weekly_work_hours" and hours:
+            txt = f"每天 {hours[0]:g} 小時 × 一週 {hours[1]:g} 天 = {txt}"
+        got.append(txt)
+    if got:
+        parts.append("記下來了：" + "、".join(got) + "。")
+    body = hn.tidy_reply(reply, last_replies, remaining)
+    if body:
+        parts.append(body)
+    if per_day and not hours and "weekly_work_hours" in remaining:
+        parts.append(f"每天 {per_day:g} 小時，那**一週大概做幾天**？")
+    elif remaining:
+        if not hn.asks_about(body, remaining[0]):
+            q = QUESTIONS[remaining[0]]
+            if remaining[0] == "unit_price" and _is_filled(after, "unit_variable_cost"):
+                q = "一份大概**賣多少錢**？"
+            parts.append(q)
+    else:
+        parts.append("資料齊了！按右邊的「**產出我的創業地圖**」就可以了，想改數字也可以直接跟我說。")
+    return "\n\n".join(parts)
+
+
+_SOURCE_RULES = [
+    (r"合法擺|攤販許可|申請攤位|路邊|攤位許可", "legal-005"), (r"使用執照|使用類組|建物|不能做餐飲|租約", "legal-007"),
+    (r"瓦斯|鋼瓶|用火", "legal-009"), (r"消防|滅火器", "legal-008"), (r"健康檢查|衛生稽查|衛生", "legal-010"),
+    (r"油煙|廢水|垃圾", "legal-011"), (r"稅籍|國稅局|發票|營業稅", "tax-001"), (r"登錄|非登不可", "legal-001"), (r"貸款|補助", "subsidy-001"),
+    (r"毛利|打平|損益|時薪|月營收|回本", "cost-001"),
+]
+
+
+def _sources(reply: str, market: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """這一輪的回覆根據什麼：講到法規就附官方資料，其他就是使用者自己說的話"""
+    out = [market_answer.cite(d) for d in market or []]
+    docs = {d["id"]: d for d in knowledge_base.docs}
+    for rx, i in _SOURCE_RULES:
+        if i in docs and re.search(rx, reply) and len(out) < 3:
+            d = docs[i]
+            out.append({"title": d["title"], "agency": d["agency"], "law_article": d["law_article"], "official_url": d["official_url"], **kb_updater.annotate(d)})
+    return out or [dict(market_answer.yours(), title="你剛剛說的內容", law_article="這一輪沒有引用外部資料")]
 
 
 async def onboarding_chat_turn(
@@ -412,6 +494,40 @@ async def onboarding_chat_turn(
     live = False
     reply: Optional[str] = None
     new_notes: List[str] = []
+    said = [m.get("content", "") for m in messages if m.get("role") == "user"]
+    last_replies = [m.get("content", "") for m in messages if m.get("role") != "user"]
+    missing_before = missing_slots(profile)
+    asked = missing_before[0] if missing_before else None
+
+    # 工時、份數、固定支出由程式直接抓，AI 不能改
+    picked = hn.extract(user_text, said[-2] if len(said) > 1 else "")
+    hours, fixed_add = picked.pop("_hours", None), picked.pop("_fixed_add", False)
+    per_day = picked.pop("hours_per_day", None)
+    if fixed_add and _is_filled(profile, "monthly_fixed_cost"):
+        picked["monthly_fixed_cost"] += float(profile["monthly_fixed_cost"])
+    before = dict(profile)
+
+    # 商品表：一句話講了好幾樣，或指名改其中一樣，先用固定規則記下來
+    products = clean_products(profile.get("products"))
+    product_lead = ""
+    product_ask = None
+    spoken = parse_text(user_text)
+    if spoken:
+        by_name = {p["name"]: p for p in products}
+        for p in spoken:
+            old = by_name.get(p["name"])
+            by_name[p["name"]] = dict(p, units=old["units"]) if old and p["units"] is None else p
+        profile = apply_products({**profile, "products": list(by_name.values())})
+        product_lead = products_reply(profile)
+    elif len(products) > 1:
+        edited, msg = edit_by_text(user_text, products)
+        if edited:
+            profile = apply_products({**profile, "products": edited})
+            product_lead = msg
+        else:
+            product_ask = msg
+    products = clean_products(profile.get("products"))
+    locked = {k: profile.get(k) for k in ("unit_price", "unit_variable_cost", "daily_units")}
     new_profile = profile
 
     if llm_client.is_live_ready():
@@ -419,7 +535,8 @@ async def onboarding_chat_turn(
         miss_labels = [s["label"] for s in SLOTS if s["key"] in miss]
         user_prompt = (
             f"目前已整理的資料：{ {k: v for k, v in profile.items() if k in {s['key'] for s in SLOTS} | {'brand_name'}} }\n"
-            f"還缺的資料（依優先順序）：{miss_labels or '無，已可產出創業地圖'}\n"
+            + (f"商品表（已記好，平均售價與成本由系統換算，不要自己重算或填 unit_price、unit_variable_cost）：{products}\n" if len(products) > 1 else "")
+            + f"還缺的資料（依優先順序）：{miss_labels or '無，已可產出創業地圖'}\n"
             f"已經提醒過的事（不要重複）：{considerations}\n\n"
             f"對話紀錄：\n{_transcript(messages)}\n\n"
             "請依規定輸出 JSON。若資料已齊全，reply 最後請提醒使用者按右邊「產出我的創業地圖」。"
@@ -429,12 +546,36 @@ async def onboarding_chat_turn(
         if data and isinstance(data.get("reply"), str) and data["reply"].strip():
             live = True
             reply = data["reply"].strip()
-            new_profile = _merge(profile, data.get("profile_updates") or {})
+            pu = dict(data["profile_updates"]) if isinstance(data.get("profile_updates"), dict) else {}
+            ai_items = clean_products(pu.pop("products", None))
+            new_profile = _merge(profile, hn.guard(pu, user_text, last_replies[-1] if last_replies else "", asked))
+            # AI 抓到的商品，數字必須真的出現在使用者講過的話裡才採用
+            said = {n for m in messages if m.get("role") == "user" for n in _parse_numbers(m.get("content", ""))}
+            ai_items = [p for p in ai_items if p["price"] in said and p["cost"] in said]
+            for p in ai_items:
+                if p["units"] not in said:
+                    p["units"] = None
+            if len(products) < 2 and len(ai_items) > 1:
+                new_profile["products"] = ai_items
             new_notes = [str(n) for n in (data.get("considerations") or []) if n]
 
     if reply is None:
         turn_no = sum(1 for m in messages if m.get("role") == "user")
-        reply, new_profile, new_notes = _fallback_turn(user_text, profile, turn_no)
+        if product_lead:
+            reply, new_profile, new_notes = _products_turn(user_text, profile, product_lead)
+        elif product_ask:
+            reply, new_profile, new_notes = product_ask, profile, []
+        else:
+            reply, new_profile, new_notes = _fallback_turn(user_text, profile, turn_no, picked, per_day)
+
+    # 一天總共幾份：有商品表時交給下面按比例分，其他的直接寫入
+    new_profile = _merge(new_profile, picked)
+
+    # 有商品表時，平均售價與成本以商品表為準；使用者另外講的「一天總共幾份」照他說的
+    if clean_products(new_profile.get("products")):
+        total = new_profile.get("daily_units")
+        changed = total if total and total != locked["daily_units"] else None
+        new_profile = apply_products(new_profile, changed)
 
     # 店型是從問卷帶進來時，對話中不會再觸發店型提醒，這裡補上
     if not considerations:
@@ -453,8 +594,22 @@ async def onboarding_chat_turn(
     if m_now is not None and m_now > 0:
         considerations = [c for c in considerations if c != "售價低於成本，先調整定價"]
     remaining = missing_slots(full_profile)
+    if live:
+        # AI 講的金額、比例，使用者沒說過、資料也沒有的，整句拿掉
+        known = "\n".join([m.get("content", "") for m in messages if m.get("role") == "user"]) + f"\n{full_profile}\n"
+        if all(_is_filled(full_profile, k) for k in ("unit_price", "unit_variable_cost", "monthly_fixed_cost", "daily_units")):
+            known += cost_answer.facts(full_profile)
+        reply = cost_answer.drop_made_up(reply, known)
+        reply = _live_reply(reply, before, full_profile, last_replies, remaining, hours, per_day, product_lead or product_ask)
+    market = market_answer.answer(user_text, full_profile)
+    if not market and not re.search(r"\d", user_text):
+        market = type_answer.answer(user_text, full_profile, live=live)
+    if market:
+        ask = QUESTIONS[remaining[0]] if remaining else "資料齊了，可以按右邊的「**產出我的創業地圖**」。"
+        reply = market[0] + "\n\n---\n\n回到你的健檢，" + ask
     return {
         "reply": reply,
+        "sources": _sources(reply, market[1] if market else None),
         "profile": full_profile,
         "considerations": considerations[-12:],
         "slots": [

@@ -80,7 +80,7 @@ def build_profile_from_welcome(ans: Dict[str, Any]) -> Dict[str, Any]:
         ),
         "industry": f"實體餐飲（{store_label}{'・餐車' if '餐車' in ans.get('sell_mode', '') else ''}）：{idea}",
         "channel": "實體店面現場銷售" if store == "店面" else ("攤車現場銷售（夜市／市集／活動）" if is_stall else "實體餐飲（店型未定）"),
-        "city": ans.get("city") or "臺北市",
+        "city": ans.get("city") or "",
         "stage": ans.get("stage") or "只有想法",
         "startup_budget": budget,
         "monthly_fixed_cost": 15000 if is_stall else 60000,
@@ -101,7 +101,7 @@ def welcome_summary(ans: Dict[str, Any], profile: Dict[str, Any]) -> str:
     worries: List[str] = ans.get("worries") or []
     priorities: List[str] = ans.get("priorities") or []
 
-    lines = [f"{name}好！你打算在{profile.get('city')}{where}，點子是「{profile.get('idea')}」，目前在「{profile.get('stage')}」階段。"]
+    lines = [f"{name}好！你打算{'在' + profile['city'] if profile.get('city') else ''}{where}，點子是「{profile.get('idea')}」，目前在「{profile.get('stage')}」階段。"]
     if ans.get("launch_time") and ans["launch_time"] != "還不確定":
         lines.append(f"預計{ans['launch_time']}開賣，待辦期限已經照這個時間排好。")
     if worries:
@@ -110,5 +110,5 @@ def welcome_summary(ans: Dict[str, Any], profile: Dict[str, Any]) -> str:
         lines.append(f"儀表板最上面放了你最想先搞定的事：{'、'.join(priorities[:3])}。")
     if ans.get("partner") == "跟朋友合夥":
         lines.append("你提到跟朋友合夥，我另外排了一項「合夥協議找真人顧問把關」，這種事最好開店前就談清楚。")
-    lines.append("目前損益數字是依同類型店家先暫估的，跟我聊 3 個數字（客單價、成本、每天賣幾份），就能算出你自己的版本。")
+    lines.append("目前損益數字是先用預設值暫估的，還不是你的真實狀況，跟我聊 3 個數字（客單價、成本、每天賣幾份），就能算出你自己的版本。")
     return "\n".join(lines)

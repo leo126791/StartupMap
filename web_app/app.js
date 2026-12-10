@@ -1,3 +1,5 @@
+// 法定最低工資時薪（勞動部：115 年 196 元、116 年 205 元）
+const MIN_WAGE = new Date().getFullYear() >= 2027 ? 205 : 196;
 /* 創途 Startup Compass — 前端應用核心 (對應流程圖 A / B / C 商業級完整互動體驗) */
 
 let appEngine = null;
@@ -75,8 +77,30 @@ function formatRichText(text) {
   let safe = esc(text);
   // Bold **text**
   safe = safe.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  // 站內連結 [文字](/static/xxx.html)
+  safe = safe.replace(/\[([^\]]+)\]\(\/static\/([\w-]+\.html)\)/g, '<a href="static/$2" target="_blank" rel="noopener">$1</a>');
+  safe = safe.replace(/\n+---\n+/g, '<hr style="border:0;border-top:1px solid #ddd;margin:14px 0"/>');
   // Preserve paragraphs & line breaks cleanly
   return safe.replace(/\n/g, '<br/>');
+}
+
+function citationsBox(list) {
+  if (!(list || []).length) return '';
+  return `
+    <div class="citation-head">參考來源</div>
+    <div class="citation-grid">
+      ${list.map(c => `
+        <div class="citation-pill">
+          <div>
+            <div style="font-weight:700;color:var(--text-primary);">${esc(c.title)}</div>
+            <div style="color:var(--text-muted);font-size:11.5px;">${esc(c.agency)} ・ ${esc(c.law_article)}</div>
+            ${c.verify_text ? `<button type="button" class="kb-tag" data-v="${esc(c.verify)}" onclick="openKbModal()">${esc(c.verify_text)}</button>` : ''}
+          </div>
+          ${/^https:\/\//.test(c.official_url || '') ? `<a href="${esc(c.official_url)}" target="_blank" rel="noopener">${c.verify === 'ok' ? '看原始資料' : '去這裡查'} ↗</a>` : ''}
+        </div>
+      `).join('')}
+    </div>
+  `;
 }
 
 function showToast(message) {
@@ -98,6 +122,37 @@ function showRootView(viewId) {
   document.querySelectorAll('.view-root').forEach(v => v.classList.remove('active'));
   document.getElementById(viewId).classList.add('active');
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// 打注音、拼音時按 Enter 是在選字，不是要送出（Safari 只能靠 229 判斷）
+function isImeEnter(e) { return e.isComposing || e.keyCode === 229; }
+
+// 每次跟後端說話都報上目前是誰；登入過期就回登入頁，別的分頁換了帳號就重新整理
+const rawFetch = window.fetch.bind(window);
+window.fetch = async (url, init = {}) => {
+  const isApi = String(url).startsWith('api/');
+  if (isApi && currentUser) {
+    const headers = new Headers(init.headers || {});
+    headers.set('X-SC-User', encodeURIComponent(currentUser.email));
+    init = { ...init, headers };
+  }
+  const res = await rawFetch(url, init);
+  if (isApi && res.headers.get('X-SC-Switched')) location.reload();
+  if (isApi && res.status === 401 && currentUser && !String(url).includes('/auth/')) {
+    clearSession();
+    showRootView('viewAuth');
+    showToast('登入狀態過期了，請重新登入');
+  }
+  return res;
+};
+
+// 登出或換人時，把上一個人留在畫面上的東西清乾淨
+function clearSession() {
+  chatOwner = null;
+  currentUser = null;
+  obMessages = []; obProfile = {}; obConsiderations = []; obSlots = [];
+  ['loginPassword', 'regPassword', 'rstPwdInput'].forEach(id => { document.getElementById(id).value = ''; });
+  ['authAlertError', 'authAlertSuccess'].forEach(id => { document.getElementById(id).style.display = 'none'; });
 }
 
 // ==================== 系統初始化 ====================
@@ -225,7 +280,7 @@ async function handleGoogleAuth(asNewUser) {
     body: JSON.stringify({ as_new_user: asNewUser }),
   });
   const data = await res.json();
-  showToast('已透過 Google 帳號完成驗證');
+  showToast('已用 Google 示範帳號登入');
   routeUserAfterAuth(data.user);
 }
 
@@ -250,7 +305,7 @@ async function enterReturningDemo() {
 }
 
 function openResetModal() {
-  document.getElementById('rstEmailInput').value = document.getElementById('loginEmail').value || 'owner@demo.tw';
+  document.getElementById('rstEmailInput').value = document.getElementById('loginEmail').value;
   document.getElementById('modalReset').classList.add('open');
 }
 
@@ -279,6 +334,7 @@ async function submitPasswordReset() {
 }
 
 function routeUserAfterAuth(user) {
+  clearSession();
   currentUser = user;
   if (user.is_first_time) {
     startWelcome();
@@ -289,7 +345,7 @@ function routeUserAfterAuth(user) {
 
 async function handleLogout() {
   await fetch('api/v1/auth/logout', { method: 'POST' });
-  currentUser = null;
+  clearSession();
   showRootView('viewAuth');
   showToast('已安全登出系統');
 }
@@ -342,10 +398,8 @@ function resetObChat(isReopen) {
     greeting = '剛剛問卷的回答我都整理在右邊了，還差幾個數字就能算出你自己的損益。' + (missing ? `\n\n我們從這題開始：${OB_FIRST_QUESTION[missing]}` : '');
   }
   obMessages = [{ role: 'assistant', content: greeting }];
-  if (!isReopen) {
-    obProfile = {};
-    obConsiderations = [];
-  }
+  obConsiderations = [];  // 總顧問會依這次的店型重新提醒
+  if (!isReopen) obProfile = {};
   obSlots = OB_SLOT_LABELS.map(([key, label]) => ({
     key, label, value: obProfile[key], done: obProfile[key] !== undefined && obProfile[key] !== null && obProfile[key] !== '',
   }));
@@ -359,6 +413,9 @@ function resetObChat(isReopen) {
 
 function fmtSlotValue(key, v) {
   if (v === undefined || v === null || v === '') return '';
+  if (['unit_price', 'unit_variable_cost'].includes(key) && (obProfile.products || []).length > 1) {
+    return `平均 NT$${(Math.round(Number(v) * 10) / 10).toLocaleString()}`;
+  }
   const n = Number(v);
   if (['startup_budget', 'monthly_fixed_cost'].includes(key)) {
     return n >= 10000 ? `NT$${(n / 10000).toLocaleString(undefined, { maximumFractionDigits: 1 })} 萬` : `NT$${n.toLocaleString()}`;
@@ -373,7 +430,7 @@ function renderObChat(pending) {
   const stream = document.getElementById('obChatStream');
   const rows = obMessages.map(m => m.role === 'user'
     ? `<div class="msg-row user"><div class="msg-bubble">${esc(m.content)}</div></div>`
-    : `<div class="msg-row assistant"><span class="avatar avatar-mascot"><img src="static/assets/mascot/mascot-idle.webp" alt="總顧問" /></span><div class="msg-bubble">${formatRichText(m.content)}</div></div>`
+    : `<div class="msg-row assistant"><span class="avatar avatar-mascot"><img src="static/assets/mascot/mascot-idle.webp" alt="總顧問" /></span><div class="msg-bubble">${formatRichText(m.content)}${citationsBox(m.sources)}</div></div>`
   );
   if (pending) {
     rows.push(`<div class="msg-row assistant"><span class="avatar avatar-mascot"><img src="static/assets/mascot/mascot-idle.webp" alt="總顧問" /></span><div class="msg-bubble" style="color:var(--text-muted);">總顧問思考中…</div></div>`);
@@ -408,6 +465,7 @@ function renderObDraft(ready) {
       </div>
     </div>
   `).join('');
+  renderObProducts();
   document.getElementById('obConsiderList').innerHTML = obConsiderations.length
     ? obConsiderations.map(c => `<div class="ob-consider">${esc(c)}</div>`).join('')
     : `<div class="ob-consider-empty">聊開之後，總顧問會把要留意的事列在這裡。</div>`;
@@ -424,13 +482,215 @@ function renderObDraft(ready) {
     : (canFinalize ? '先用目前資料產出創業地圖（缺的數字會先暫估）' : '再聊幾句，就能產出創業地圖');
 }
 
+// ---------- 多商品：商品表與 Excel 上傳 ----------
+// 平均的算法跟後端 agent_service/products.py 一樣：賣越多的占越重，沒填份數的先當作平均
+function productStats(items) {
+  const known = items.filter(i => i.units !== null).map(i => i.units);
+  const avg = known.length ? known.reduce((a, b) => a + b, 0) / known.length : 1;
+  let w = items.map(i => (i.units !== null ? i.units : avg));
+  let estimated = known.length < items.length;
+  if (w.reduce((a, b) => a + b, 0) <= 0) { w = items.map(() => 1); estimated = true; }
+  const tot = w.reduce((a, b) => a + b, 0);
+  const r = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
+  return {
+    price: r(items.reduce((s, i, k) => s + i.price * w[k], 0) / tot, 2),
+    cost: r(items.reduce((s, i, k) => s + i.cost * w[k], 0) / tot, 2),
+    units: known.length ? r(tot, 1) : null,
+    weights: w, estimated,
+  };
+}
+
+const prodMargin = (price, cost) => (price > 0 && cost !== null ? Math.round((price - cost) / price * 100) : null);
+
+function renderObProducts() {
+  const el = document.getElementById('obProducts');
+  if (!el) return;
+  const items = obProfile.products || [];
+  el.hidden = items.length < 2;
+  if (el.hidden) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="obp-head"><b>商品表 ${items.length} 樣${obProfile.products_estimated ? ' <span class="badge badge-amber">平均為暫估</span>' : ''}</b><button type="button" class="btn btn-ghost btn-sm" onclick="openProductTable(false)">編輯商品</button></div>
+    <div class="obp-list">${items.map(i => {
+      const m = prodMargin(i.price, i.cost);
+      return `<div class="obp-row"><span>${esc(i.name)}</span><em>${i.price} − ${i.cost} 元</em><em>${i.units !== null && i.units !== undefined ? `${i.units} 份` : '份數未填'}</em><strong class="${m <= 0 ? 'bad' : ''}">${m <= 0 ? '賠錢' : `${m}%`}</strong></div>`;
+    }).join('')}</div>`;
+}
+
+function prodMessage(text, kind) {
+  const el = document.getElementById('prodMsg');
+  el.hidden = !text;
+  el.className = `prod-msg ${kind || ''}`;
+  el.textContent = text || '';
+}
+
+function openProductTable(pickFile) {
+  if (obBusy) { showToast('等總顧問回完這句再打開商品表'); return; }
+  const body = document.getElementById('prodRows');
+  body.innerHTML = '';
+  prodMessage('');
+  const items = obProfile.products || [];
+  if (items.length) items.forEach(addProductRow);
+  else if (obProfile.unit_price) {
+    addProductRow({ name: obProfile.idea || '', price: obProfile.unit_price, cost: obProfile.unit_variable_cost, units: obProfile.daily_units });
+  }
+  while (body.children.length < 3) addProductRow();
+  document.getElementById('modalProducts').classList.add('open');
+  if (pickFile) document.getElementById('prodFile').click();
+  else body.querySelector('input').focus();
+}
+
+function addProductRow(item) {
+  const it = item || {};
+  const tr = document.createElement('tr');
+  [['name', '商品名稱'], ['price', '售價'], ['cost', '每份成本'], ['units', '一天賣幾份']].forEach(([k, label]) => {
+    const td = document.createElement('td');
+    const inp = document.createElement('input');
+    inp.dataset.k = k;
+    inp.setAttribute('aria-label', label);
+    if (k === 'name') { inp.type = 'text'; inp.maxLength = 30; inp.placeholder = '例如：珍奶'; }
+    else { inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal'; }
+    const v = it[k];
+    inp.value = v === undefined || v === null ? '' : v;
+    inp.oninput = () => { inp.classList.remove('bad'); refreshProductMargin(tr); };
+    td.appendChild(inp);
+    tr.appendChild(td);
+  });
+  const m = document.createElement('td'); m.className = 'prod-m num';
+  const d = document.createElement('td');
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'prod-del'; b.textContent = '✕'; b.setAttribute('aria-label', '刪除這樣商品');
+  b.onclick = () => tr.remove();
+  d.appendChild(b);
+  tr.append(m, d);
+  document.getElementById('prodRows').appendChild(tr);
+  refreshProductMargin(tr);
+  return tr;
+}
+
+function readProductRow(tr) {
+  const o = {};
+  tr.querySelectorAll('input').forEach(i => {
+    const v = i.value.trim();
+    o[i.dataset.k] = i.dataset.k === 'name' ? v : (v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  });
+  return o;
+}
+
+function refreshProductMargin(tr) {
+  const o = readProductRow(tr);
+  const m = o.price === null ? null : prodMargin(o.price, o.cost);
+  const td = tr.querySelector('.prod-m');
+  td.textContent = m === null ? '—' : (m <= 0 ? '賠錢' : `${m}%`);
+  td.classList.toggle('bad', m !== null && m <= 0);
+}
+
+async function uploadProductFile(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) { prodMessage('檔案太大了，請控制在 2 MB 以內。', 'bad'); return; }
+  prodMessage('讀取中…');
+  const btn = document.getElementById('btnProdSave');
+  btn.disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('api/v1/products/parse', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.ok) { prodMessage(data.message, 'bad'); return; }
+    const body = document.getElementById('prodRows');
+    body.innerHTML = '';
+    data.rows.forEach(r => {
+      const tr = addProductRow(r);
+      if (r.problem) markProductRow(tr);
+    });
+    const cols = Object.entries(data.columns).filter(([, v]) => v).map(([k, v]) => (k === v ? k : `${k}＝「${v}」`)).join('、');
+    const bad = data.rows.filter(r => r.problem);
+    prodMessage(`讀到 ${data.rows.length} 樣商品，對應的欄位：${cols}。`
+      + (bad.length ? `有 ${bad.length} 列要你看一下（Excel 第 ${bad.slice(0, 5).map(r => r.row).join('、')} 列：${[...new Set(bad.map(r => r.problem))].slice(0, 3).join('；')}），紅框補好再確認。` : '看過沒問題就按確認。')
+      + (data.truncated ? `一次最多 ${data.max} 樣，後面的沒有讀進來。` : ''), bad.length ? 'warn' : 'ok');
+  } catch (err) {
+    prodMessage('上傳失敗，請再試一次。', 'bad');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// 標出還沒填好的格子，回傳這一列有沒有問題
+function markProductRow(tr) {
+  const o = readProductRow(tr);
+  const wrong = { name: !o.name, price: !(o.price > 0), cost: o.cost === null || o.cost < 0, units: o.units !== null && o.units < 0 };
+  let bad = false;
+  tr.querySelectorAll('input').forEach(i => {
+    const w = wrong[i.dataset.k] || (i.validity && i.validity.badInput);
+    i.classList.toggle('bad', !!w);
+    bad = bad || w;
+  });
+  return bad;
+}
+
+function saveProductTable() {
+  if (obBusy) return;
+  const rows = [...document.querySelectorAll('#prodRows tr')].filter(tr => [...tr.querySelectorAll('input')].some(i => i.value.trim() || (i.validity && i.validity.badInput)));
+  const bad = rows.filter(markProductRow);
+  if (bad.length) {
+    prodMessage(`還有 ${bad.length} 樣沒填完整，紅框補上品名、售價和成本，或按 ✕ 刪掉那一列。`, 'bad');
+    bad[0].querySelector('input.bad').focus();
+    return;
+  }
+  const items = rows.map(readProductRow);
+  if (!items.length) { prodMessage('至少填一樣商品。', 'bad'); return; }
+  if (items.length > 50) { prodMessage('一次最多 50 樣商品。', 'bad'); return; }
+
+  const st = productStats(items);
+  const hadUnits = (obProfile.products || []).some(i => i.units !== null);
+  obProfile.unit_price = st.price;
+  obProfile.unit_variable_cost = st.cost;
+  if (st.units !== null) obProfile.daily_units = st.units;
+  else if (hadUnits) delete obProfile.daily_units;
+  if (items.length > 1) { obProfile.products = items; obProfile.products_estimated = st.estimated; }
+  else { delete obProfile.products; delete obProfile.products_estimated; }
+  if (!obProfile.idea) obProfile.idea = items.map(i => i.name).join('、').slice(0, 40);
+  if (obProfile.daily_units) obProfile.expected_monthly_revenue = Math.round(obProfile.daily_units * st.price * OB_OPEN_DAYS);
+  else delete obProfile.expected_monthly_revenue;
+  if (st.price > st.cost) obConsiderations = obConsiderations.filter(c => c !== '售價低於成本，先調整定價');
+
+  const filled = k => obProfile[k] !== undefined && obProfile[k] !== null && obProfile[k] !== '';
+  obSlots = OB_SLOT_LABELS.map(([key, label]) => ({ key, label, value: obProfile[key], done: filled(key) }));
+
+  const f1 = n => (Math.round(n * 10) / 10).toLocaleString();
+  let msg;
+  if (items.length > 1) {
+    msg = `記下 **${items.length} 樣商品**了。平均一份賣 **${f1(st.price)} 元**、成本 **${f1(st.cost)} 元**。`;
+    const losing = items.filter(i => i.price <= i.cost).map(i => i.name);
+    if (losing.length) msg += `\n\n注意！**${losing.slice(0, 3).join('、')}** 的成本高於或等於售價，賣越多虧越多，先調整定價。`;
+    else if (!st.estimated) {
+      const best = items.reduce((a, i, k) => { const v = (i.price - i.cost) * st.weights[k]; return v > a.v ? { v, i } : a; }, { v: -Infinity, i: items[0] });
+      msg += `\n\n目前賺最多的是 **${best.i.name}**。`;
+    }
+    if (st.estimated) msg += '\n\n有些商品還沒填一天賣幾份，我先當作賣得差不多，平均數字是**暫估**的。';
+  } else {
+    msg = `記下了：**${items[0].name}** 一份賣 **${f1(st.price)} 元**、成本 **${f1(st.cost)} 元**。`;
+  }
+  const missing = OB_SLOT_LABELS.map(([k]) => k).find(k => !filled(k));
+  const next = missing === 'daily_units' && items.length > 1 ? '這些商品加起來，**一天總共大概能賣幾份**？' : OB_FIRST_QUESTION[missing];
+  msg += missing ? `\n\n${next}` : '\n\n資料夠了！按右邊的「**產出我的創業地圖**」就可以了。';
+  obMessages.push({ role: 'assistant', content: msg });
+
+  closeModal('modalProducts');
+  document.getElementById('obStarters').style.display = 'none';
+  renderObChat(false);
+  renderObDraft(!missing);
+  updateLiveObPreview();
+}
+
 function sendObStarter(text) {
   document.getElementById('obChatInput').value = text;
   handleObChatSubmit();
 }
 
 function handleObChatKeydown(e) {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (e.key === 'Enter' && !e.shiftKey && !isImeEnter(e)) {
     e.preventDefault();
     handleObChatSubmit();
   }
@@ -453,14 +713,14 @@ async function handleObChatSubmit(e) {
     const res = await fetch('api/v1/onboarding/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: obMessages, profile: obProfile, considerations: obConsiderations }),
+      body: JSON.stringify({ messages: obMessages.map(m => ({ role: m.role, content: m.content })), profile: obProfile, considerations: obConsiderations }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     obProfile = data.profile || obProfile;
     obConsiderations = data.considerations || obConsiderations;
     obSlots = data.slots || obSlots;
-    obMessages.push({ role: 'assistant', content: data.reply });
+    obMessages.push({ role: 'assistant', content: data.reply, sources: data.sources });
     renderObDraft(data.ready);
     updateLiveObPreview();
   } catch (err) {
@@ -542,11 +802,12 @@ async function finalizeObRoadmap() {
   const p = obProfile;
   const num = (k, d) => (p[k] !== undefined && p[k] !== null && p[k] !== '' ? Number(p[k]) : d);
   const unitPrice = num('unit_price', isStall ? 80 : 180);
+  const obHas = v => v !== undefined && v !== null && v !== '';
   const payload = {
     brand_name: p.brand_name || '我的餐飲小店',
     industry: p.industry || `實體餐飲（${p.store_type || '店面'}）`,
     channel: p.channel || '實體現場銷售',
-    city: p.city || '臺北市',
+    city: p.city || '',
     stage: p.stage || '構想評估期（尚未投入資金）',
     startup_budget: num('startup_budget', isStall ? 150000 : 800000),
     monthly_fixed_cost: num('monthly_fixed_cost', isStall ? 15000 : 60000),
@@ -556,6 +817,11 @@ async function finalizeObRoadmap() {
     weekly_work_hours: num('weekly_work_hours', isStall ? 45 : 60),
     deadline_scale: num('deadline_scale', 1),
     venue_type: p.venue_type || '',
+    products: p.products || [],
+    products_estimated: !!p.products_estimated,
+    // 沒聊到的欄位記下來，畫面上才能標「暫估」
+    estimated_fields: ['unit_price', 'unit_variable_cost', 'monthly_fixed_cost', 'daily_units', 'weekly_work_hours', 'startup_budget']
+      .filter(k => !obHas(p[k]) && !(k === 'daily_units' && obHas(p.expected_monthly_revenue))),
   };
 
   try {
@@ -659,7 +925,7 @@ function goHome() {
 
 // ==================== 右側 AI 總顧問抽屜 ====================
 function openAdvisorDrawer() {
-  selectAdvisor('supervisor');
+  if (chatCur.id || chatCur.pending) { chatPrev = chatCur; chatNew(); }   // 開新的一串，不打斷原本在聊的
   const frame = document.getElementById('advisorChatFrame');
   document.getElementById('advisorDrawerBody').appendChild(frame);
   document.getElementById('advisorDrawer').classList.add('open');
@@ -678,6 +944,8 @@ function closeAdvisorDrawer() {
   home.parentNode.insertBefore(frame, home.nextSibling);
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
+  if (chatPrev && !chatCur.id && !chatCur.pending && !document.getElementById('chatInput').value) chatSwap(chatPrev);   // 什麼都沒問就關掉：回到原本那串
+  chatPrev = null;
   document.getElementById('advisorDrawerOverlay').classList.remove('open');
 }
 
@@ -734,7 +1002,7 @@ function refreshWorkspaceUI() {
   // Dashboard Header & Progress
   renderDashboardWelcomeCards();
   document.getElementById('dashWelcomeTitle').textContent = `${p.brand_name || currentUser.name} — 營運與合規總覽`;
-  document.getElementById('dashWelcomeSub').textContent = `${p.city || ''}｜${p.channel || ''}｜目前階段：${p.stage || '籌備期'}`;
+  document.getElementById('dashWelcomeSub').textContent = `${p.city ? p.city + '｜' : ''}${p.channel || ''}｜目前階段：${p.stage || '籌備期'}`;
   document.getElementById('dashTaxBadge').textContent = tax.status || '稅籍觀察中';
   document.getElementById('dashAdvisorTip').textContent = currentUser.latest_advisor_tip || roadmap.advisor_overview || '';
   document.getElementById('dashProgLabel').textContent = `已完成 ${prog.completed} / ${prog.total} 項 (${prog.pct}%)`;
@@ -747,7 +1015,7 @@ function refreshWorkspaceUI() {
   const wageVal = cost.real_hourly_wage ?? 0;
   const kpiWageEl = document.getElementById('kpiWage');
   kpiWageEl.textContent = `NT$${wageVal}`;
-  kpiWageEl.style.color = wageVal < 190 ? 'var(--crimson)' : 'var(--emerald)';
+  kpiWageEl.style.color = wageVal < MIN_WAGE ? 'var(--crimson)' : 'var(--emerald)';
   document.getElementById('kpiWageSub').textContent = `產品毛利率 ${cost.gross_margin_pct ?? '--'}%（每週 ${p.weekly_work_hours || 28} 小時）`;
 
   document.getElementById('kpiPayback').textContent = cost.payback_months ? `${cost.payback_months} 個月` : '待提升營收';
@@ -830,7 +1098,7 @@ function runWhatIfSim() {
   document.getElementById('simOutBep').textContent = `${bep} 件/月`;
   const wageEl = document.getElementById('simOutWage');
   wageEl.textContent = `NT$${wage}/時`;
-  wageEl.style.color = wage < 190 ? 'var(--crimson)' : 'var(--emerald)';
+  wageEl.style.color = wage < MIN_WAGE ? 'var(--crimson)' : 'var(--emerald)';
 }
 
 
@@ -876,22 +1144,17 @@ function selectAdvisor(id, focusInput, auto) {
   const changed = curAdvisor !== id;
   curAdvisor = id;
   if (!auto) advPinned = null;
-  if (changed && !((currentUser && currentUser.chat_history) || []).length) renderChatStream();
+  if (changed && chatIsEmpty()) renderChatStream();
   else renderAdvisorUI();
-  highlightRoutedExperts([]);
-  if (changed && auto) {
-    const tab = document.querySelector(`#advTabs .adv-tab[data-id="${id}"]`);
-    if (tab) { tab.classList.remove('pop'); void tab.offsetWidth; tab.classList.add('pop'); }
-  }
   if (focusInput) document.getElementById('chatInput').focus();
 }
 
 // 判斷這題該由誰回答：一位專家→換他；牽涉好幾位→總顧問統整；看不出來→維持現在這位
 let advPinned = null, advTypeTimer = null, advTypeSeq = 0;
 async function advResolve(q) {
-  const inDrawer = document.getElementById('advisorDrawer').classList.contains('open');
-  if (inDrawer) return 'supervisor';
   if (advPinned && advPinned.q === q) return advPinned.id;
+  if (chatCur.lock) return chatCur.lock;   // 這串固定由某位顧問回答
+  if (document.getElementById('advisorDrawer').classList.contains('open')) return 'supervisor';
   if (!q) return curAdvisor;
   try {
     const r = await fetch('api/v1/advisor/route', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q }) });
@@ -905,7 +1168,7 @@ function advShowWho(id) {
   const el = document.getElementById('advWho');
   if (!el) return;
   el.dataset.c = id;
-  el.innerHTML = `<img src="static/assets/advisors/${id}.webp" alt="" />${id === curAdvisor ? '由' : '換'}${esc(ADVISORS[id].title)}${id === curAdvisor ? '回答' : '來回答'}`;
+  el.innerHTML = `<img src="static/assets/advisors/${id}.webp" alt="" />${chatCur.lock === id ? '固定由' : id === curAdvisor ? '由' : '換'}${esc(ADVISORS[id].title)}${id === curAdvisor ? '回答' : '來回答'}`;
 }
 
 function advOnType() {
@@ -928,55 +1191,60 @@ function renderAdvisorUI() {
   const a = ADVISORS[curAdvisor];
   page.dataset.advisor = curAdvisor;
   document.getElementById('advisorChatFrame').dataset.c = curAdvisor;
-  const tabs = document.getElementById('advTabs');
-  if (!tabs.children.length) {
-    tabs.innerHTML = Object.keys(ADVISORS).map(id => `
-      <button type="button" class="adv-tab" data-id="${id}" data-c="${id}" onclick="selectAdvisor('${id}', true)">
-        <span class="adv-tab-img"><img src="static/assets/advisors/${id}.webp" alt="" /></span>
-        <span class="adv-tab-txt"><b>${ADVISORS[id].name}</b><small>${ADVISORS[id].tag}</small></span>
-      </button>`).join('');
-  }
-  tabs.querySelectorAll('.adv-tab').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.id === curAdvisor)));
   document.getElementById('chatInput').placeholder = a.ph;
   advOnType();
   const st = document.getElementById('advStarters');
   st.innerHTML = '';
-  a.asks().forEach(([label, q]) => {
+  if (chatIsEmpty()) a.asks().forEach(([label, q]) => {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'starter-chip'; b.textContent = label;
     b.onclick = () => usePromptStarter(q);
     st.appendChild(b);
   });
+  chatRenderTop();
   renderAdvisorRail();
 }
 
 function renderAdvisorRail() {
   const rail = document.getElementById('advRail');
-  const a = ADVISORS[curAdvisor];
-  rail.classList.toggle('no-hero', !((currentUser && currentUser.chat_history) || []).length);
-  rail.innerHTML = `
-    <div class="adv-hero">
-      <img class="adv-hero-img" src="static/assets/advisors/${curAdvisor}.webp" alt="${esc(a.title)}" />
-      <div class="adv-hero-name">${esc(a.title)}</div>
-      <div class="adv-hero-desc">${esc(a.desc)}</div>
-    </div>
-    <div class="adv-tool" id="advTool"></div>`;
-  ({ supervisor: advToolSupervisor, cost: advToolCost, tax: advToolTax, legal: advToolLegal, marketing: advToolMarketing })[curAdvisor](document.getElementById('advTool'));
+  if (rail.hidden) return;
+  rail.innerHTML = '<button type="button" class="chat-icon adv-rail-x" onclick="chatToggleTool(false)" aria-label="關閉小工具">✕</button><div class="adv-tool" id="advTool"></div>';
+  ({ cost: advToolCost, tax: advToolTax, legal: advToolLegal, marketing: advToolMarketing })[curAdvisor](document.getElementById('advTool'));
 }
 
 const advRow = (k, v) => `<div class="adv-row"><span>${k}</span><b>${v}</b></div>`;
 const advDaysTo = d => Math.round((new Date(d + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);
 
-function advToolSupervisor(el) {
-  const st = smComputeStages().find(x => x.current) || {};
-  const next = ((currentUser.todos) || []).filter(t => !t.completed)
-    .sort((x, y) => String(x.due_date || '9999').localeCompare(String(y.due_date || '9999'))).slice(0, 3);
-  el.innerHTML = `<div class="adv-tool-title">你現在的進度</div>
-    ${advRow('目前關卡', st.n ? `第 ${st.n} 關 ${esc(st.name)}` : '—')}
-    ${advRow('整體進度', `${(currentUser.progress || {}).pct || 0}%`)}
-    <div class="adv-tool-sub">接下來最急的事</div>
-    ${next.map(t => { const d = advDaysTo(t.due_date); return `<div class="adv-todo"><span>${esc(t.title)}</span><em class="${d <= 3 ? 'hot' : ''}">${d < 0 ? '已過期' : d === 0 ? '今天' : `剩 ${d} 天`}</em></div>`; }).join('') || '<div class="adv-note">目前沒有待辦，很棒！</div>'}
-    <button type="button" class="btn btn-secondary btn-sm adv-tool-btn" onclick="switchWorkspacePage('todos')">看全部待辦</button>`;
+// 財政部 114 年度同業利潤標準：[行業, 毛利率, 淨利率]
+const PEER_URL = 'https://service.mof.gov.tw/public/Data/statistic/class/114.pdf';
+function costPeer(p) {
+  const t = `${p.idea || ''}${p.industry || ''}${p.channel || ''}`;
+  const stall = p.store_type === '攤車' || (p.store_type !== '店面' && /攤車|餐車|擺攤|夜市|市集/.test(t));
+  const drink = /手搖|飲料|茶飲|果汁|奶茶/.test(t);
+  if (stall) return drink || /咖啡/.test(t) ? ['飲料攤販', 24, 8] : ['餐食攤販', 24, 8];
+  if (/咖啡/.test(t)) return ['咖啡館', 58, 28];
+  if (drink) return ['手搖飲店', 37, 16];
+  if (/甜點|烘焙|蛋糕|麵包|西點|餅乾/.test(t)) return ['西點麵包零售', 24, 10];
+  if (/早餐|早午餐/.test(t)) return ['早餐店', 25, 9];
+  if (/便當|自助餐/.test(t)) return ['便當、自助餐店', 25, 9];
+  if (/火鍋|燒肉|餐廳|餐酒|牛排|熱炒/.test(t)) return ['餐廳', 45, 13];
+  if (/麵|小吃|滷味|鹹酥雞|水餃|滷肉飯|飯/.test(t)) return ['麵店、小吃店', 25, 9];
+  return null;
+}
+function costEstMark(key) {
+  return ((currentUser.profile || {}).estimated_fields || []).includes(key) ? '（暫估）' : '';
+}
+function costBasisHtml() {
+  const p = currentUser.profile || {}, peer = costPeer(p);
+  const est = (p.estimated_fields || []).length > 0;
+  return `<details class="cost-basis"><summary>這些數字怎麼算的？</summary>
+    <ul>
+      <li><b>打平要賣幾份</b>每月固定支出 ÷（售價 − 每份成本）</li>
+      <li><b>多久回本</b>開店預算 ÷ 每月淨利</li>
+      <li><b>真實時薪</b>每月淨利 ÷ 每月工時，跟<a href="https://www.mol.gov.tw/1607/28162/28166/28180/99861/28184/29016/" target="_blank" rel="noopener">勞動部最低工資</a> ${MIN_WAGE} 元比</li>
+      ${peer ? `<li><b>同業參考</b>${peer[0]}毛利率 ${peer[1]}%、淨利率 ${peer[2]}%（<a href="${PEER_URL}" target="_blank" rel="noopener">財政部 114 年度</a>）。這是報稅用的，算法跟你的毛利不同，只能看大方向。</li>` : ''}
+      <li>${est ? '標「暫估」的是預設值，補上你的數字會更準。' : '售價、成本和固定支出都是用你填的數字。'}</li>
+    </ul></details>`;
 }
 
 function advToolCost(el) {
@@ -987,10 +1255,12 @@ function advToolCost(el) {
   el.innerHTML = `<div class="adv-tool-title">售價試算</div>
     <label class="adv-row" for="advPrice"><span>一份賣</span><b><span id="advPriceVal">${price}</span> 元</b></label>
     <input id="advPrice" type="range" min="${min}" max="${max}" step="1" value="${price}" />
-    ${advRow('一份成本', `${Math.round(cost).toLocaleString()} 元`)}
-    ${advRow('每月固定支出', `${Math.round(fixed).toLocaleString()} 元`)}
+    ${(p.products || []).length > 1 ? `<div class="adv-note">你有 ${p.products.length} 樣商品，這裡用平均一份的售價和成本來算${p.products_estimated ? '（份數沒填齊，平均是暫估）' : ''}。</div>` : ''}
+    ${advRow('一份成本' + costEstMark('unit_variable_cost'), `${Math.round(cost).toLocaleString()} 元`)}
+    ${advRow('每月固定支出' + costEstMark('monthly_fixed_cost'), `${Math.round(fixed).toLocaleString()} 元`)}
     <div class="adv-big"><small>每天要賣</small><strong id="advUnits"></strong><small id="advUnitsSub"></small></div>
-    <div class="adv-note">以一個月開 25 天算。這裡只是試算，不會改到你的資料。</div>`;
+    <div class="adv-note">以一個月開 25 天算。這裡只是試算，不會改到你的資料。</div>
+    ${costBasisHtml()}`;
   const calc = () => {
     const v = +document.getElementById('advPrice').value;
     document.getElementById('advPriceVal').textContent = v;
@@ -1006,14 +1276,15 @@ function advToolTax(el) {
   const p = currentUser.profile || {}, tax = (currentUser.roadmap || {}).tax_metrics || {};
   const rev = +p.expected_monthly_revenue || 0;
   const w = Math.min(100, rev / 300000 * 100);
-  const msg = rev >= 200000 ? '已經到要開發票的標準了' : rev >= 100000 ? `再 ${(200000 - rev).toLocaleString()} 元就要開發票` : `再 ${(100000 - rev).toLocaleString()} 元就要辦稅籍登記`;
+  const fixed = /店面|固定攤位|百貨|快閃/.test((p.store_type || '') + (p.venue_type || ''));
+  const msg = rev >= 200000 ? '已經到要開發票的標準了' : rev >= 100000 ? `再 ${(200000 - rev).toLocaleString()} 元就要開發票` : `再 ${(100000 - rev).toLocaleString()} 元就到營業稅起徵點`;
   const subs = ((currentUser.roadmap || {}).subsidies || []).slice(0, 2);
   el.innerHTML = `<div class="adv-tool-title">離門檻還有多遠</div>
     ${advRow('預估月營收', rev ? `${rev.toLocaleString()} 元` : '還沒填')}
     <div class="adv-bar"><i style="width:${w}%"></i><s style="left:33.33%"></s><s style="left:66.66%"></s></div>
-    <div class="adv-bar-lab"><span style="left:33.33%">10 萬<br>要登記</span><span style="left:66.66%">20 萬<br>要開發票</span></div>
+    <div class="adv-bar-lab"><span style="left:33.33%">10 萬<br>起徵點</span><span style="left:66.66%">20 萬<br>要開發票</span></div>
     ${rev ? `<div class="adv-hint">${msg}</div>` : ''}
-    ${/店面/.test((p.store_type || '') + (p.venue_type || '')) ? '<div class="adv-note">你是開店面，不管營收多少，開張前都要先登記。</div>' : ''}
+    ${fixed ? '<div class="adv-note">你有固定的店面或攤位，不管營收多少，開張前都要先辦稅籍登記。</div>' : ''}
     ${tax.status ? `<div class="adv-note">目前判斷：${esc(tax.status)}</div>` : ''}
     ${subs.length ? `<div class="adv-tool-sub">可以看看的補助</div>${subs.map(x => `<div class="adv-todo"><span>${esc(x.name || x.title || '')}</span></div>`).join('')}` : ''}`;
 }
@@ -1076,7 +1347,7 @@ function usePromptStarter(text) {
 }
 
 function handleChatKeydown(e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && !e.shiftKey && !isImeEnter(e)) {
     e.preventDefault();
     handleChatSubmit(e);
   }
@@ -1106,54 +1377,39 @@ function clearChatPhoto() {
   document.getElementById('chatPhotoPreviewBar').style.display = 'none';
 }
 
-function highlightRoutedExperts(agentIds) {
-  document.querySelectorAll('#advTabs .adv-tab').forEach(el => {
-    el.classList.toggle('answered', curAdvisor === 'supervisor' && (agentIds || []).includes(el.dataset.id));
-  });
-}
-
 async function handleChatSubmit(e) {
   if (e) e.preventDefault();
   const input = document.getElementById('chatInput');
   const q = input.value.trim();
   if (!q && !chatImageBase64) return;
 
-  const btn = document.getElementById('btnSendChat');
-  if (btn.disabled) return;
-  btn.disabled = true;
-
-  // 依問題自動換成最適合的顧問
-  const target = await advResolve(q);
-  if (target !== curAdvisor) selectAdvisor(target, false, true);
-
-  // 立即顯示使用者的問題與「思考中」氣泡
-  const stream = document.getElementById('chatStream');
-  const adv = ADVISORS[curAdvisor];
-  if (!((currentUser && currentUser.chat_history) || []).length) stream.innerHTML = '';
-  const tempDiv = document.createElement('div');
-  tempDiv.style.display = 'contents';
-  tempDiv.innerHTML = `
-    <div class="msg-row user"><div class="msg-bubble">${esc(q || '（照片）')}</div></div>
-    <div class="msg-row assistant">
-      ${advAvatar(curAdvisor)}
-      <div class="msg-bubble" style="color:var(--text-muted);">${esc(adv.thinking)}</div>
-    </div>
-  `;
-  stream.appendChild(tempDiv);
-  scrollChatToBottom();
-
-  const payload = {
-    question: q,
-    advisor: curAdvisor === 'supervisor' ? '' : curAdvisor,
-    image_base64: chatImageBase64,
-    image_mime: chatImageMime,
-    image_filename: chatImageName,
-  };
+  // 這串對話的資料先記住：等回答時就算切去別串，答案也會回到這裡
+  const v = chatCur, email = currentUser.email;
+  if (v.pending || v.loading) return;
+  const payload = { question: q, image_base64: chatImageBase64, image_mime: chatImageMime, image_filename: chatImageName };
+  v.pending = { q, advisor: curAdvisor };
+  v.draft = '';
   input.value = '';
-  advOnType();
   clearChatPhoto();
+  renderChatStream();
+  scrollChatToBottom();
+  let ok = false;
 
   try {
+    const target = await advResolve(q);
+    v.pending.advisor = target;
+    payload.advisor = target === 'supervisor' ? '' : target;
+    if (v === chatCur) { curAdvisor = target; renderChatStream(); scrollChatToBottom(); }
+    if (!v.id) {
+      const d = await chatApi('', 'POST', { title: q || '照片', advisor: v.lock });
+      v.id = d.chat.id;
+      chatViews[v.id] = v;
+      if (!currentUser || currentUser.email !== email) return;
+      currentUser.chats = d.chats;
+      chatRemember();
+      chatRenderSide();
+    }
+    payload.chat_id = v.id;
     const res = await fetch('api/v1/advisor/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1161,29 +1417,253 @@ async function handleChatSubmit(e) {
     });
     if (!res.ok) throw new Error('ask failed');
     const data = await res.json();
-    highlightRoutedExperts(data.routed_agents || []);
-    if (data.user) {
-      currentUser = data.user;
-      refreshWorkspaceUI();
-    }
+    if (!currentUser || currentUser.email !== email) return;
+    v.msgs = data.chat.messages;
+    currentUser = data.user;
+    ok = true;
     if (data.auto_added_referral_todo) {
       showToast('已偵測個案需求，已幫你把「預約真人專家諮詢」加到待辦清單');
     }
   } catch (err) {
-    tempDiv.remove();
-    input.value = q;
-    advOnType();
+    if (v === chatCur && !input.value) { input.value = q; advPinned = null; } else v.draft = q;
     showToast('訊息沒有送出去，請再試一次');
   } finally {
-    btn.disabled = false;
-    scrollChatToBottom();
+    v.pending = null;
+    if (ok && v !== chatCur) { v.unread = true; showToast('剛剛那串對話有回答了'); }
+    if (currentUser && currentUser.email === email) refreshWorkspaceUI();
+    if (v === chatCur) scrollChatToBottom();
   }
 }
 
+// ==================== 對話側欄：每個主題一串，各自記住前文 ====================
+// 一串對話 = { id, lock(固定哪位顧問), msgs, draft(打到一半的字), pending(正在等回答), unread }
+const chatBlank = () => ({ id: null, lock: '', msgs: [], draft: '', pending: null, unread: false, loading: false });
+let chatCur = chatBlank(), chatPrev = null, chatFresh = null, chatViews = {}, chatOwner = null, chatHits = null, chatSearchTimer = null;
+const chatNarrow = window.matchMedia('(max-width: 960px)');
+const chatIsEmpty = () => !chatCur.msgs.length && !chatCur.pending && !chatCur.loading;
+const chatInfo = id => ((currentUser && currentUser.chats) || []).find(c => c.id === id);
+
+async function chatApi(path, method, body) {
+  const r = await fetch('api/v1/chats' + path, { method: method || 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) throw new Error('chat api ' + r.status);
+  return r.json();
+}
+
+function chatRemember() {
+  try { if (chatCur.id) localStorage.setItem('sc_chat_' + currentUser.email, chatCur.id); } catch (e) {}
+}
+
+// 換帳號時重新載入；平常不做事
+function chatSync() {
+  if (!currentUser || chatOwner === currentUser.email) return;
+  chatOwner = currentUser.email;
+  chatViews = {}; chatCur = chatBlank(); chatPrev = null; chatHits = null; curAdvisor = 'supervisor';
+  let last = null;
+  try { last = localStorage.getItem('sc_chat_' + currentUser.email); } catch (e) {}
+  const c = chatInfo(last) || (currentUser.chats || [])[0];
+  if (c) chatOpen(c.id, true);
+}
+
+function chatSwap(v) {
+  const input = document.getElementById('chatInput');
+  if (v !== chatCur) { chatCur.draft = input.value; input.value = v.draft; clearChatPhoto(); }
+  chatCur = v;
+  v.unread = false;
+  advPinned = null;
+  curAdvisor = v.lock || 'supervisor';
+  if (chatNarrow.matches) chatToggleSide(false);
+  renderChatStream();
+  scrollChatToBottom();
+}
+
+function chatNew(focus) {
+  // 還沒送出的新對話只留一串，打到一半的字才不會不見
+  if (!chatFresh || chatFresh.id || chatFresh.pending || chatFresh.owner !== currentUser.email) chatFresh = Object.assign(chatBlank(), { owner: currentUser.email });
+  chatSwap(chatFresh);
+  if (focus) document.getElementById('chatInput').focus();
+}
+
+async function chatOpen(id, quiet) {
+  const known = chatViews[id];
+  const v = known || (chatViews[id] = Object.assign(chatBlank(), { id, lock: (chatInfo(id) || {}).advisor || '', loading: true }));
+  chatSwap(v);
+  chatRemember();
+  if (known && !v.failed) return;
+  v.loading = true; v.failed = false;
+  try { v.msgs = (await chatApi('/' + id)).chat.messages; }
+  catch (e) { v.failed = true; if (!quiet) showToast('這串對話讀不到，請再試一次'); }
+  v.loading = false;
+  if (v === chatCur) { renderChatStream(); scrollChatToBottom(); }
+}
+
+async function chatEdit(id, changes) {
+  try { currentUser.chats = (await chatApi('/' + id, 'PATCH', changes)).chats; }
+  catch (e) { showToast('沒有存成功，請再試一次'); }
+  chatRenderSide();
+  chatRenderTop();
+}
+
+async function chatDelete(id) {
+  try { currentUser.chats = (await chatApi('/' + id, 'DELETE')).chats; }
+  catch (e) { showToast('沒有刪除成功，請再試一次'); return; }
+  delete chatViews[id];
+  if (chatCur.id === id) chatSwap(chatBlank());
+  else chatRenderSide();
+  showToast('已刪除這串對話');
+}
+
+// 固定由某位顧問回答這一串；空字串＝交給總顧問自動分派
+function chatSetLock(id) {
+  chatCur.lock = id;
+  advPinned = null;
+  curAdvisor = id || 'supervisor';
+  document.getElementById('chatWho').open = false;
+  if (chatCur.id) chatEdit(chatCur.id, { advisor: id });
+  renderChatStream();
+  document.getElementById('chatInput').focus();
+}
+
+function chatToggleSide(open) {
+  const shell = document.getElementById('chatShell');
+  const cls = chatNarrow.matches ? 'side-open' : 'side-closed';
+  const next = open === undefined ? (chatNarrow.matches ? !shell.classList.contains(cls) : shell.classList.contains(cls)) : open;
+  shell.classList.toggle(cls, chatNarrow.matches ? next : !next);
+}
+
+const CHAT_TOOLS = { cost: '售價試算', tax: '門檻試算', legal: '文件檢查', marketing: '開幕倒數' };
+function chatToggleTool(open) {
+  const rail = document.getElementById('advRail');
+  rail.hidden = open === undefined ? !rail.hidden : !open;
+  renderAdvisorRail();
+  document.getElementById('chatToolBtn').setAttribute('aria-expanded', String(!rail.hidden));
+}
+
+function chatRenderTop() {
+  const info = chatInfo(chatCur.id);
+  document.getElementById('chatTitle').textContent = info ? info.title : '新對話';
+  const tool = document.getElementById('chatToolBtn');
+  tool.hidden = !CHAT_TOOLS[curAdvisor];
+  tool.textContent = CHAT_TOOLS[curAdvisor] || '';
+  if (tool.hidden && !document.getElementById('advRail').hidden) chatToggleTool(false);
+  const lock = chatCur.lock;
+  const who = document.getElementById('chatWho');
+  const sum = who.querySelector('summary');
+  sum.dataset.c = lock || 'supervisor';
+  sum.innerHTML = `<img src="static/assets/advisors/${lock || 'supervisor'}.webp" alt="" /><span>${lock ? `固定：${esc(ADVISORS[lock].name)}` : '總顧問：自動'}</span><i aria-hidden="true">▾</i>`;
+  who.querySelector('.chat-who-menu').innerHTML = Object.keys(ADVISORS).map(id => {
+    const val = id === 'supervisor' ? '' : id;
+    return `<button type="button" data-c="${id}" aria-pressed="${val === lock}" onclick="chatSetLock('${val}')"><img src="static/assets/advisors/${id}.webp" alt="" /><span><b>${val ? esc(ADVISORS[id].name) : '總顧問（自動）'}</b><small>${val ? `這串都由他回答：${esc(ADVISORS[id].tag)}` : '看問題，自動找最懂的顧問'}</small></span></button>`;
+  }).join('');
+}
+
+function chatGroup(c) {
+  if (c.pinned) return '置頂';
+  const days = Math.round((new Date(new Date().toDateString()) - new Date(c.updated_at.slice(0, 10) + 'T00:00:00')) / 864e5);
+  return days <= 0 ? '今天' : days <= 7 ? '最近 7 天' : '更早';
+}
+
+function chatRenderSide() {
+  const list = document.getElementById('chatList');
+  if (!list || !currentUser || list.querySelector('.chat-rename')) return;
+  const all = currentUser.chats || [];
+  const rows = chatHits ? all.filter(c => chatHits.includes(c.id)) : all;
+  list.innerHTML = ['置頂', '今天', '最近 7 天', '更早'].map(g => {
+    const items = rows.filter(c => chatGroup(c) === g);
+    return items.length ? `<div class="chat-group">${g}</div>` + items.map(c => {
+      const v = chatViews[c.id] || {};
+      const dots = v.pending ? '<em>回答中…</em>' : v.unread ? '<em class="new">新回答</em>'
+        : (c.advisors || []).map(a => `<i data-c="${esc(a)}" title="${esc((ADVISORS[a] || {}).name || '')}回答過"></i>`).join('');
+      return `<div class="chat-item${c.id === chatCur.id ? ' on' : ''}" data-id="${esc(c.id)}">
+        <button type="button" class="chat-item-go" onclick="chatOpen('${esc(c.id)}')" title="${esc(c.title)}"${c.id === chatCur.id ? ' aria-current="true"' : ''}><span>${esc(c.title)}</span>${dots}</button>
+        <button type="button" class="chat-icon chat-more" onclick="chatMenu('${esc(c.id)}', this)" aria-label="「${esc(c.title)}」的更多選項">⋯</button>
+      </div>`;
+    }).join('') : '';
+  }).join('') || `<div class="chat-none">${chatHits ? '找不到相關的對話' : '還沒有對話，問第一個問題就會出現在這裡'}</div>`;
+}
+
+function chatSearchType() {
+  clearTimeout(chatSearchTimer);
+  const el = document.getElementById('chatSearch');
+  if (!el.value.trim()) { chatHits = null; chatRenderSide(); return; }
+  chatSearchTimer = setTimeout(async () => {
+    const q = el.value.trim();
+    try {
+      const ids = (await chatApi('?q=' + encodeURIComponent(q))).ids;
+      if (el.value.trim() === q) { chatHits = ids; chatRenderSide(); }
+    } catch (e) { showToast('搜尋失敗，請再試一次'); }
+  }, 200);
+}
+
+function chatMenuClose() {
+  const m = document.getElementById('chatMenu');
+  if (m) m.remove();
+}
+function chatMenu(id, btn) {
+  const was = (document.getElementById('chatMenu') || {}).dataset;
+  chatMenuClose();
+  if (was && was.id === id) return;
+  const m = document.createElement('div');
+  m.id = 'chatMenu'; m.className = 'chat-menu'; m.dataset.id = id;
+  m.innerHTML = `<button type="button">${chatInfo(id).pinned ? '取消置頂' : '置頂'}</button><button type="button">改名字</button><button type="button" class="del">刪除</button>`;
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect();
+  m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + 'px';
+  m.style.top = (r.bottom + m.offsetHeight + 8 > innerHeight ? r.top - m.offsetHeight - 4 : r.bottom + 4) + 'px';
+  const [pin, name, del] = m.children;
+  pin.onclick = () => { chatMenuClose(); chatEdit(id, { pinned: !chatInfo(id).pinned }); };
+  name.onclick = () => { chatMenuClose(); chatRename(id); };
+  del.onclick = e => {
+    e.stopPropagation();
+    if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = '確定刪除？救不回來'; return; }
+    chatMenuClose(); chatDelete(id);
+  };
+  pin.focus();
+}
+
+function chatRename(id) {
+  const row = document.querySelector(`#chatList .chat-item[data-id="${id}"]`);
+  if (!row) return;
+  const old = chatInfo(id).title;
+  row.innerHTML = '<input class="chat-rename" maxlength="40" aria-label="對話名稱" />';
+  const el = row.firstChild;
+  el.value = old; el.focus(); el.select();
+  let done = false;
+  const finish = keep => {
+    if (done) return;
+    done = true;
+    const t = el.value.trim();
+    el.remove();
+    if (keep && t && t !== old) chatEdit(id, { title: t }); else chatRenderSide();
+  };
+  el.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) finish(true); if (e.key === 'Escape') finish(false); };
+  el.onblur = () => finish(true);
+}
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#chatMenu, .chat-more')) chatMenuClose();
+  const who = document.getElementById('chatWho');
+  if (who && who.open && !e.target.closest('#chatWho')) who.open = false;
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  chatMenuClose();
+  document.getElementById('chatWho').open = false;
+  chatToggleTool(false);
+  if (chatNarrow.matches) chatToggleSide(false);
+});
+
 function renderChatStream() {
   const stream = document.getElementById('chatStream');
-  const history = (currentUser && currentUser.chat_history) || [];
-  if (!history.length) {
+  chatSync();
+  chatRenderSide();
+  const history = chatCur.msgs, wait = chatCur.pending;
+  document.getElementById('btnSendChat').disabled = !!(wait || chatCur.loading);
+  if (chatCur.loading) {
+    stream.innerHTML = '<div class="adv-empty"><div class="adv-empty-sub">讀取對話中…</div></div>';
+    renderAdvisorUI();
+    return;
+  }
+  if (!history.length && !wait) {
     const a = ADVISORS[curAdvisor];
     stream.innerHTML = `
       <div class="adv-empty">
@@ -1193,17 +1673,10 @@ function renderChatStream() {
       </div>
     `;
     renderAdvisorUI();
-    highlightRoutedExperts([]);
     return;
   }
 
   renderAdvisorUI();
-  // 點亮最後一則回覆所使用的專家
-  const lastAssistant = [...history].reverse().find(m => m.role === 'assistant');
-  if (lastAssistant && lastAssistant.routed_agents) {
-    highlightRoutedExperts(lastAssistant.routed_agents);
-  }
-
   const agentNameMap = { cost: '成本試算', tax: '財稅登記', legal: '法規合規', marketing: '品牌行銷' };
 
   stream.innerHTML = history.map((msg, idx) => {
@@ -1223,25 +1696,12 @@ function renderChatStream() {
 
     const who = ADVISORS[msg.advisor] ? msg.advisor : 'supervisor';
     const tagsHtml = `<span class="adv-who">${esc(ADVISORS[who].title)}</span>` + (who === 'supervisor' && (msg.routed_agents || []).length
-      ? `<span class="adv-from">問過 ${msg.routed_agents.map(id => `<button type="button" class="adv-mini" data-c="${esc(id)}" onclick="selectAdvisor('${esc(id)}', true)" title="單獨找${esc(agentNameMap[id] || id)}顧問聊">${esc(agentNameMap[id] || id)}</button>`).join('')}</span>` : '');
+      ? `<span class="adv-from">問過 ${msg.routed_agents.map(id => `<button type="button" class="adv-mini" data-c="${esc(id)}" onclick="chatSetLock('${esc(id)}')" title="接下來都由${esc(agentNameMap[id] || id)}顧問回答">${esc(agentNameMap[id] || id)}</button>`).join('')}</span>` : '');
     const handoffHtml = (msg.suggested_advisors || []).filter(id => ADVISORS[id]).map(id =>
       `<button type="button" class="adv-handoff" data-c="${id}" data-q="${esc((history[idx - 1] || {}).content || '')}" onclick="selectAdvisor('${id}');usePromptStarter(this.dataset.q)"><img src="static/assets/advisors/${id}.webp" alt="" />這題${esc(agentNameMap[id])}顧問更熟，換他來</button>`
     ).join('');
 
-    const citationsHtml = (msg.citations || []).length ? `
-      <div class="citation-grid">
-        ${msg.citations.map(c => `
-          <div class="citation-pill">
-            <div>
-              <div style="font-weight:700;color:var(--text-primary);">${esc(c.title)}</div>
-              <div style="color:var(--text-muted);font-size:11.5px;">${esc(c.agency)} ・ ${esc(c.law_article)}</div>
-              ${c.verify_text ? `<button type="button" class="kb-tag" data-v="${esc(c.verify)}" onclick="openKbModal()">${esc(c.verify_text)}</button>` : ''}
-            </div>
-            <a href="${esc(c.official_url)}" target="_blank" rel="noopener">查驗法源 ↗</a>
-          </div>
-        `).join('')}
-      </div>
-    ` : '';
+    const citationsHtml = citationsBox(msg.citations);
 
     let actionFooterHtml = '';
     const ref = msg.referral || {};
@@ -1298,7 +1758,12 @@ function renderChatStream() {
         </div>
       </div>
     `;
-  }).join('');
+  }).join('') + (wait ? `
+    <div class="msg-row user"><div class="msg-bubble">${esc(wait.q || '（照片）')}</div></div>
+    <div class="msg-row assistant">
+      ${advAvatar(wait.advisor)}
+      <div class="msg-bubble" style="color:var(--text-muted);">${esc(ADVISORS[wait.advisor].thinking)}</div>
+    </div>` : '');
 }
 
 function scrollChatToBottom() {
@@ -1322,14 +1787,6 @@ async function addSuggestedTodoFromChat(encodedJson, btnEl) {
   refreshWorkspaceUI();
   showToast('已加到待辦清單');
   switchWorkspacePage('todos');
-}
-
-async function clearChatHistory() {
-  const res = await fetch('api/v1/advisor/history', { method: 'DELETE' });
-  const data = await res.json();
-  currentUser = data.user;
-  renderChatStream();
-  showToast('對話紀錄已清空');
 }
 
 // ==================== PAGE 3: 待辦清單（左邊挑一件，右邊照三步驟做） ====================
@@ -2299,7 +2756,7 @@ function openStagePanel(n, isRefresh) {
 
   let body = '';
   if (n === 1 && !s.numbersReady) {
-    body += `<div class="smp-note">損益數字目前是依同類型店家暫估的。補上客單價、成本、每天賣幾份，才能過這一關。</div>`;
+    body += `<div class="smp-note">損益數字目前是用預設值暫估的，還不是你的真實狀況。補上客單價、成本、每天賣幾份，才能過這一關。</div>`;
   }
   body += s.total ? `<div class="smp-list">${items}</div>`
     : `<div class="smp-empty">這一關還沒有待辦。想知道「${s.name}」要準備什麼，直接問總顧問，它會幫你列出來。</div>`;
@@ -2320,6 +2777,7 @@ function openStagePanel(n, isRefresh) {
     </div>
     <div class="smp-sub">${esc(s.desc)}</div>
     ${body}
+    ${n === 1 ? costBasisHtml() : ''}
     <div class="smp-actions">${actions.join('')}</div>
     ${n === 1 ? '<div class="smp-tools-title">你的數字與定價模擬</div><div id="smToolsSlot"></div>' : ''}`;
 
@@ -2346,10 +2804,10 @@ function smPlacePanel(s) {
   const W = stage.clientWidth, H = stage.clientHeight;
   const pw = panel.offsetWidth, ph = panel.offsetHeight;
   const sx = W * s.x / 100, sy = H * s.y / 100;
-  let left = s.x <= 50 ? sx + 90 : sx - 90 - pw;
-  if (s.n === 3) left = sx + 95;
+  const gap = document.querySelectorAll('.sm-station .sm-st-img')[s.n - 1].offsetWidth / 2 + 24;
+  let left = s.x <= 50 ? sx + gap : sx - gap - pw;
   left = Math.max(0, Math.min(W - pw, left));
-  let top = Math.max(0, Math.min(H - ph - 60, sy - ph / 2));
+  let top = Math.max(0, Math.min(H - ph - 20, sy - ph / 2));
   panel.style.left = `${left}px`;
   panel.style.top = `${top}px`;
 }
@@ -2445,6 +2903,62 @@ function smAskHot() {
   document.getElementById('chatInput').value = `「${t.title}」剩 ${t.days_left} 天到期，我該怎麼辦？要準備什麼、去哪裡辦？`;
   handleChatSubmit();
 }
+
+// ==================== 吉祥物：每 20 秒主動問一次要不要幫忙 ====================
+const MASCOT_EVERY = 20000, MASCOT_SHOW = 9000;
+let mascotTurn = 0, mascotLast = Date.now(), mascotNow = null;
+
+function mascotTips() {
+  const stages = smComputeStages();
+  const cur = stages.find(s => s.current);
+  const todo = ((currentUser && currentUser.todos) || [])
+    .filter(t => !t.completed && typeof t.days_left === 'number')
+    .sort((a, b) => a.days_left - b.days_left)[0];
+  const tips = [];
+  if (todo) tips.push({ pose: 'point', say: `「${tdGuide(todo).t.slice(0, 16)}」${todo.days_left < 0 ? '已經過期了' : `剩 ${todo.days_left} 天`}，要我教你怎麼辦嗎？`,
+    ask: `「${todo.title}」我該怎麼辦？要準備什麼、去哪裡辦？` });
+  if (cur) tips.push({ pose: 'think', say: `你現在在「${cur.name}」這一關，要我帶你看下一步嗎？`, ask: cur.ask });
+  tips.push({ pose: 'happy', say: '開店資金夠嗎？我可以幫你看看能不能申請青創貸款。', ask: '我想申請青年創業貸款，要符合什麼條件、準備什麼？' });
+  tips.push({ pose: 'think', say: '稅籍登記搞不清楚嗎？我幫你看你的情況要不要辦。', ask: '以我的店型，需要辦稅籍登記嗎？' });
+  tips.push({ pose: 'point', say: '怕衛生局來稽查嗎？我先幫你列出會檢查什麼。', ask: '衛生局來稽查會檢查什麼？' });
+  return tips;
+}
+
+function mascotBusy() {
+  const bubble = document.getElementById('smBubble');
+  return !currentUser || !bubble || document.hidden || !bubble.hidden || smOpenStage
+    || !document.getElementById('smMascotImg').getClientRects().length
+    || document.getElementById('advisorDrawer').classList.contains('open')
+    || document.querySelector('.modal-overlay.open, .modal-overlay.active, .modal-overlay.show');
+}
+
+function mascotAsk() {
+  const t = mascotNow;
+  mascotQuiet();
+  if (!t) return;
+  openAdvisorDrawer();
+  document.getElementById('chatInput').value = t.ask;
+  handleChatSubmit();
+}
+
+setInterval(() => {
+  if (mascotBusy()) { mascotLast = Math.max(mascotLast, Date.now() - MASCOT_EVERY + 5000); return; }   // 忙完至少再等 5 秒
+  if (Date.now() - mascotLast < MASCOT_EVERY) return;
+  mascotLast = Date.now();
+  const tips = mascotTips();
+  mascotNow = tips[mascotTurn++ % tips.length];
+  mascotSay(mascotNow.pose, mascotNow.say, {
+    autoHide: MASCOT_SHOW,
+    actions: [{ label: '好啊', onclick: 'mascotAsk()' }, { label: '先不用', onclick: 'mascotQuiet()' }],
+  });
+}, 1000);
+
+// 滑鼠停在泡泡上時先不要收，讓人看完
+document.addEventListener('mouseover', e => { if (e.target.closest && e.target.closest('#smBubble')) clearTimeout(smBubbleTimer); });
+document.addEventListener('mouseout', e => {
+  const b = e.target.closest && e.target.closest('#smBubble');
+  if (b && !b.contains(e.relatedTarget)) { clearTimeout(smBubbleTimer); smBubbleTimer = setTimeout(mascotQuiet, 3000); }
+});
 
 window.addEventListener('resize', () => {
   if (smOpenStage) smPlacePanel(smComputeStages()[smOpenStage - 1]);

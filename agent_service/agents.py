@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from agent_service import tuned_prompt
+from agent_service import cost_answer, market_answer, tuned_prompt, type_answer
 from agent_service.kb_updater import kb_updater
 from agent_service.knowledge_base import knowledge_base
 from agent_service.llm_client import llm_client
@@ -35,6 +35,16 @@ def _format_chat_history(chat_history: Optional[List[Dict[str, Any]]], max_msgs:
     return "\n".join(lines) if lines else "（無先前對話）"
 
 
+ESTIMATED_LABELS = {
+    "unit_price": "售價",
+    "unit_variable_cost": "每份成本",
+    "monthly_fixed_cost": "每月固定支出",
+    "daily_units": "每天賣幾份",
+    "weekly_work_hours": "每週工時",
+    "startup_budget": "開店預算",
+}
+
+
 def _build_profile_doc_context(profile: Dict[str, Any]) -> str:
     """彙整創業者已備文件、尚缺文件與「還不清楚」的估算欄位，讓聊天室 Agent 同步掌握狀態。"""
     venue_type = profile.get("venue_type", "") or ""
@@ -56,8 +66,11 @@ def _build_profile_doc_context(profile: Dict[str, Any]) -> str:
         f"已備妥文件：{('、'.join(held_labels)) if held_labels else '目前無已勾選項目'}",
         f"尚缺強制文件：{('、'.join(missing_labels)) if missing_labels else '目前無缺漏'}",
     ]
+    est = [ESTIMATED_LABELS[k] for k in (profile.get("estimated_fields") or []) if k in ESTIMATED_LABELS]
+    if est:
+        parts.append(f"這些數字創業者沒填，是系統預設值，不是真實資料：{'、'.join(est)}。用到時請說明是暫估，並請他補上自己的數字")
     if unsure_fields:
-        parts.append(f"創業者標記「還不清楚（暫以同業參考值估算）」的項目：{'、'.join(unsure_fields)}")
+        parts.append(f"創業者標記「還不清楚（暫以預設值估算）」的項目：{'、'.join(unsure_fields)}")
     return "\n".join(parts)
 
 
@@ -90,9 +103,9 @@ class CostEstimationAgent:
         )
         docs = knowledge_base.search(question, categories=self.kb_categories, top_k=1)
         prompt = (
-            f"創業者財務輪廓：{profile}\n"
+            f"創業者：{profile.get('brand_name', '')}，{profile.get('industry', '')}，{profile.get('city', '')}\n"
             f"文件與預估狀態：\n{doc_context or _build_profile_doc_context(profile)}\n"
-            f"Python 損益兩平與工時精算：{calc}\n"
+            f"系統已經算好的數字（只能用這些，不可以自己算或改）：\n{cost_answer.facts(profile)}\n"
             f"近期對話脈絡：\n{history_block or '（無先前對話）'}\n"
             f"參考知識庫：\n{knowledge_base.format_for_prompt(docs)}\n\n"
             f"最新提問：{question}\n"
@@ -108,6 +121,8 @@ class CostEstimationAgent:
                 f"產品毛利率為 **{calc['gross_margin_pct']}%**，每月需售出 **{calc['break_even_units_monthly']} 件**（約每日 {calc['break_even_units_daily']} 件）達損益兩平；"
                 f"啟動資金預估回本期為 **{payback_str}**，納入每週 {profile.get('weekly_work_hours', 28)} 小時工時後，真實時薪約 **NT${calc['real_hourly_wage']}/時**。"
             )
+            if any(k in ESTIMATED_LABELS for k in profile.get("estimated_fields") or []):
+                res += "\n\n其中有些數字是預設值暫估的，補上你自己的售價、成本和銷量會更準。"
         return {"opinion": res, "citations": docs}
 
 
@@ -138,14 +153,14 @@ class TaxRegistrationAgent:
             venue_type=venue_type,
         )
         subsidies = match_government_subsidies(
-            city=profile.get("city", "臺北市"),
+            city=profile.get("city") or "",
             industry=profile.get("industry", ""),
             startup_budget=float(profile.get("startup_budget", 50000) or 50000),
         )
         docs = knowledge_base.search(question, categories=self.kb_categories, top_k=2)
         img_hint = "（使用者已附上單據影像，請一併辨識單據金額、憑證類型與報稅認列注意事項）" if image_base64 else ""
         prompt = (
-            f"所在縣市：{profile.get('city', '未填寫')}\n"
+            f"所在縣市：{profile.get('city') or '未填寫'}\n"
             f"文件與預估狀態：\n{doc_context or _build_profile_doc_context(profile)}\n"
             f"稅籍門檻評估：{tax_eval}\n"
             f"適用地方青創補助資源：{subsidies}\n"
@@ -234,7 +249,9 @@ class BrandMarketingAgent:
         prompt = (
             f"品牌：{profile.get('brand_name', '新創品牌')}（{profile.get('industry')} / {profile.get('channel')} / {profile.get('venue_type', '')}）\n"
             f"近期對話脈絡：\n{history_block or '（無先前對話）'}\n"
-            f"行銷知識庫：\n{knowledge_base.format_for_prompt(docs)}\n\n"
+            f"行銷知識庫：\n{knowledge_base.format_for_prompt(docs)}\n"
+            f"{doc_context}\n\n"
+            "不可以寫任何市場數據、百分比或調查結果；沒有資料就說資料庫沒收錄。\n"
             f"最新提問：{question}\n"
             "請在 180 字內結合對話上下文給出冷啟動排程與一段吸睛社群貼文草稿。"
         )
@@ -247,6 +264,66 @@ class BrandMarketingAgent:
                 f"「從無數次配方調整到自己也天天想吃的日常儀式感——{profile.get('brand_name', '我們')}首波限量預購即將開啟，留言『+1』第一時間私訊傳送開賣連結！」"
             )
         return {"opinion": res, "citations": docs}
+
+
+_FOLLOW = re.compile(
+    r"^(那|這|它|然後|所以|接著|接下來|再來|還有呢|為什麼|真的嗎|怎麼(申請|辦|弄|做|改|登記|查)|去哪|哪裡|要多久|多久|多少錢|要錢嗎|要準備|需要什麼|要帶)"
+    r"|^(改|寫|再|換|縮|加|刪).{0,8}(短|長|次|一點|一個|版)"
+)
+_NEXT = re.compile(r"^(我|那|請問|現在|目前|那我|我現在|你覺得|我們)*(下一步|接下來)(我|我們)?(該|要|應該|可以|先)*(先)?(做|辦|準備|怎麼做|是)(什麼|甚麼|啥|哪些)?[？?]?$|(該|要|應該)(先)?從哪.{0,3}開始|(該|要|應該)?先(做|辦)(什麼|甚麼|哪)|我該做什麼")
+
+
+def effective_question(question: str, history: Optional[List[Dict[str, Any]]]) -> str:
+    """「那要怎麼申請？」這種追問，把上一題接上來，才知道在問什麼"""
+    if not history or not _FOLLOW.search(question.strip()):
+        return question
+    top = knowledge_base.score(question)[:1]
+    if top and top[0][0] >= 5 and len(question) > 6:
+        return question                       # 這句話自己就說得清楚
+    for m in reversed(history):
+        prev = str(m.get("content", "")).strip()
+        if m.get("role") == "user" and prev and not _FOLLOW.search(prev):
+            return f"（前面在問：{prev[:80]}）{question}"
+    return question
+
+
+def tidy_tuned(text: str, question: str) -> str:
+    """修掉「可以，48 歲超過上限，不能申請」這種前後相反的開頭"""
+    first = re.split(r"[。\n]", text, maxsplit=1)[0]
+    yes = re.match(r"^(可以|能|行|會|符合|有資格)(申請|的)?[，,、。 ]", first)
+    no = re.search(r"不能|不行|不可以|不得|不符合|無法|沒有資格", first)
+    if yes and no and not re.search(r"但|不過|除非|只要|如果|若|否則|而且", first):
+        text = "不行，" + text[yes.end():]
+    age = re.search(r"(\d{2})\s*歲", question)
+    if age and re.search(r"青創|青年創業", question) and not 18 <= int(age.group(1)) <= 45:
+        if not re.match(r"^(不|無法|沒辦法|很可惜|抱歉)", text):
+            text = re.sub(r"^(可以|能|行|符合)(申請|的)?[，,、。 ]", "", text)
+            text = f"不行，{age.group(1)} 歲不在 18～45 歲的申請範圍內。" + ("" if "不能申請" in first or "超過" in first else "\n") + (text if not yes else "\n".join(text.split("\n")[1:]))
+    return text.strip()
+
+
+def fix_overview(text: Optional[str], sources: str) -> str:
+    """總評裡 AI 常寫錯的詞和編的數字：毛利率寫成淨利率、打平寫成回本、資料裡沒有的金額"""
+    if not text:
+        return ""
+    have = re.findall(r"毛利率 ?([\d.]+)%", sources)
+    out = []
+    for s in re.findall(r"[^。！？!?\n]+[。！？!?]?|\n", text):
+        s = re.sub(r"淨利率|純益率|獲利率", "毛利率", s) if any(h in s for h in have) or not re.search(r"\d", s) else s
+        if "淨利率" in s:
+            continue
+        if re.search(r"回本", s) and re.search(r"\d+ ?(份|杯|件|個(?!月))", s) and not re.search(r"個月", s):
+            s = s.replace("回本點", "打平點").replace("回本", "打平")
+        out.append(s)
+    clean = cost_answer.drop_made_up("".join(out), sources)
+    return clean if len(clean) >= 80 else ""    # 刪到只剩一兩句，就改用程式寫好的版本
+
+
+def overview_sources(is_stall: bool) -> str:
+    ids = ["legal-005" if is_stall else "legal-007", "legal-001", "truck-005" if is_stall else "legal-001"]
+    ids = list(dict.fromkeys(ids))
+    names = [f"{re.split('；|／', d['agency'])[0].replace('各直轄市、縣（市）', '各縣市').split('（')[0]}《{d['title'].split('：')[0].split('（')[0]}》" for i in ids for d in knowledge_base.docs if d["id"] == i]
+    return "\n\n參考來源：" + "、".join(names) + "；金額是用你填的數字算的。每件待辦都附官方連結。"
 
 
 class SupervisorAdvisorAgent:
@@ -294,7 +371,7 @@ class SupervisorAdvisorAgent:
             venue_type=venue_type,
         )
         subsidies = match_government_subsidies(
-            city=profile.get("city", "新北市"),
+            city=profile.get("city") or "",
             industry=industry_str,
             startup_budget=float(profile.get("startup_budget", 50000)),
         )
@@ -326,7 +403,7 @@ class SupervisorAdvisorAgent:
 
         is_physical_food = "實體餐飲" in industry_str
         is_stall = is_physical_food and any(k in industry_str for k in ["攤車", "攤", "夜市", "市集", "餐車"])
-        city_name = profile.get("city", "所在縣市")
+        city_name = profile.get("city") or "所在縣市"
 
         # 依產業動態產生精準法規必辦事項
         if is_physical_food and is_stall:
@@ -400,7 +477,7 @@ class SupervisorAdvisorAgent:
                 "冷藏 7°C 以下、冷凍 -18°C 以下；進貨單據留存，出問題才能追溯來源", ""))
             todos.append(_todo(
                 "安排所有食品從業人員（包含自己）完成健康檢查，之後每年至少一次",
-                "法規合規", f"{city_name}衛生局（食品良好衛生規範準則附表二）", 15,
+                "法規合規", f"{city_name}衛生局（食品良好衛生規範準則附件二）", 15,
                 "https://www.mlshb.gov.tw/nc/article?id=2622f601-92a8-4d03-b4db-cf2c7a7e16a2", "衛生局：從業人員健康檢查規定",
                 "衛生稽查會查看作業場所清潔、食材保存與從業人員衛生", "Email"))
             todos.append(_todo(
@@ -526,6 +603,8 @@ class SupervisorAdvisorAgent:
             todos.append(_todo(
                 ("先記好每天營收與進貨單據，月營收快到起徵點時再向國稅局辦理稅籍登記"
                  if "暫免" in str(tax_metrics.get("status", ""))
+                 else "打電話問國稅局（0800-000-321）：流動攤要不要辦稅籍登記"
+                 if str(tax_metrics.get("status", "")).startswith("先問國稅局")
                  else "向國稅局辦理稅籍登記，並確認要開統一發票還是免用發票"),
                 "財稅登記", "財政部國稅局（營業稅法第13條、第28條）", 22,
                 "https://www.etax.nat.gov.tw/etwmain/tax-info/understanding/tax-q-and-a/national/business-tax", "財政部稅務入口網",
@@ -654,15 +733,17 @@ class SupervisorAdvisorAgent:
             "你是台灣個人創業者的『總顧問 Agent』，核心使命是讓新手先拿到創業地圖，地雷在踩到前就被提醒。"
             "請根據健檢資料寫出一段專業、溫暖且一針見血的『創業地圖導航總評』（約 150~210 字，繁體中文）。"
         )
+        facts = cost_answer.facts(profile)
         prompt_user = (
             f"健檢問卷：{profile}\n"
+            f"系統算好的數字（照抄，不要改名稱：毛利率就寫毛利率、打平就寫打平）：\n{facts}\n"
             f"成本試算：{cost_metrics}\n"
             f"財稅評估：{tax_metrics}\n"
             f"文件齊備度：{doc_check['readiness_pct']}%，缺少：{[m['label'] for m in doc_check['missing']]}\n"
-            f"創業者表示「還不清楚（暫以同業參考值估算）」的項目：{profile.get('unsure_fields') or '無'}\n"
+            f"創業者表示「還不清楚（暫以預設值估算）」的項目：{profile.get('unsure_fields') or '無'}\n"
             "請點出開賣前最關鍵的法規紅線、稅籍門檻與成本工時重點；若有標記「還不清楚」的項目，請提醒開賣前優先釐清這些預估數字。"
         )
-        overview = await llm_client.chat(prompt_sys, prompt_user, temperature=0.3)
+        overview = fix_overview(await llm_client.chat(prompt_sys, prompt_user, temperature=0.3), prompt_user)
         if not overview and is_physical_food:
             first_step = (
                 "先實地踩點，再跟夜市自治會或市集主辦方談好攤位與書面租約"
@@ -671,7 +752,7 @@ class SupervisorAdvisorAgent:
             )
             permit = "攤販營業許可與食藥署「非登不可」登錄" if is_stall else "商業登記、食藥署「非登不可」登錄與產品責任險"
             overview = (
-                f"已完成「{profile.get('brand_name', '你的小店')}」（{profile.get('city')}・{'攤車' if is_stall else '店面'}）創業健檢！"
+                f"已完成「{profile.get('brand_name', '你的小店')}」（{profile.get('city') or '縣市未定'}・{'攤車' if is_stall else '店面'}）創業健檢！"
                 f"總顧問把開張前要做的事排成 5 關，最重要的三件事：\n"
                 f"1. 找地點：{first_step}；\n"
                 f"2. 辦證照：{permit}，沒辦好就開賣最高可罰 300 萬元；\n"
@@ -685,7 +766,7 @@ class SupervisorAdvisorAgent:
                 else ""
             )
             overview = (
-                f"已完成「{profile.get('brand_name', '新創品牌')}」（{profile.get('city')}・{industry_str}）創業健檢分析！"
+                f"已完成「{profile.get('brand_name', '新創品牌')}」（{profile.get('city') or '縣市未定'}・{industry_str}）創業健檢分析！"
                 f"總顧問已協同成本試算、財稅登記、法規合規與品牌行銷四位專家，為你標出開賣前最關鍵的三道防線：\n"
                 f"1. 合規防線：7 天內請優先完成產業強制登錄／標示檢核與智慧局商標查詢，避開高額行政罰鍰與撞名風險；\n"
                 f"2. 財稅門檻：{tax_metrics['status']}；\n"
@@ -693,6 +774,7 @@ class SupervisorAdvisorAgent:
                 f"{unsure_note}"
             )
 
+        overview += type_answer.tip(profile) + overview_sources(is_stall)
         return {
             "engine": llm_client.get_status(),
             "advisor_overview": overview,
@@ -733,7 +815,14 @@ class SupervisorAdvisorAgent:
         has_receipt_image: bool = False,
         chat_history: Optional[List[Dict[str, Any]]] = None,
     ) -> List[str]:
+        question = knowledge_base.fix_typos(question)
         routed = self.match_agents(question, has_receipt_image)
+        # 關鍵字沒認出來，但知識庫明顯有答案：把負責那筆資料的顧問也找來
+        top = knowledge_base.score(question)[:1]
+        if top and top[0][0] >= 5:
+            owner = {"subsidy": "tax"}.get(top[0][1]["category"], top[0][1]["category"])
+            if owner not in routed:
+                routed.append(owner)
         if not routed and chat_history:
             for prev in reversed(chat_history):
                 if prev.get("role") == "assistant" and prev.get("routed_agents"):
@@ -789,16 +878,32 @@ class SupervisorAdvisorAgent:
             }
         return {"needs_referral": False}
 
-    async def _ask_tuned(self, question: str, profile: Dict[str, Any], routed_ids: List[str]) -> Optional[Dict[str, Any]]:
-        """用訓練好的模型回答。成本、行銷題它沒學過，交回原本的流程；連不上也一樣。"""
-        if llm_client.provider != "aup_tuned" or not set(routed_ids) <= {"tax", "legal"}:
+    def pick_tuned_docs(self, question: str, direct: str, routed_ids: Optional[List[str]] = None) -> Optional[List[Dict[str, Any]]]:
+        """先找資料，再看最像的那筆屬於誰；回傳 None 代表這題不交給訓練好的模型。"""
+        if routed_ids is None:
+            routed_ids = self.route_question(question)
+        if direct in ("cost", "marketing"):
             return None
-        cats = [c for a in routed_ids for c in (self.tax_agent if a == "tax" else self.legal_agent).kb_categories]
-        docs = knowledge_base.search(question, categories=cats, top_k=2)
+        if direct:  # 使用者指定顧問，就只看那位顧問的資料
+            return knowledge_base.search(question, categories=getattr(self, f"{direct}_agent").kb_categories, top_k=2)
+        docs = knowledge_base.search(question, top_k=2)
+        if docs and docs[0]["category"] in ("cost", "marketing"):
+            return None
+        if not docs and not set(routed_ids) & {"tax", "legal"}:
+            return None
+        return docs
+
+    async def _ask_tuned(self, question: str, profile: Dict[str, Any], routed_ids: List[str], direct: str = "") -> Optional[Dict[str, Any]]:
+        """用訓練好的模型回答。成本、行銷題有另外的算法，交回原本的流程；連不上也一樣。"""
+        if llm_client.provider != "aup_tuned":
+            return None
+        docs = self.pick_tuned_docs(question, direct, routed_ids)
+        if docs is None:
+            return None
         today = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
         who = str(profile.get("venue_type") or profile.get("business_type") or "小吃攤")
         text = await llm_client.chat(tuned_prompt.SYSTEM, tuned_prompt.user_prompt(question, docs, today, who), temperature=0)
-        return {"text": text, "docs": docs} if text else None
+        return {"text": tidy_tuned(text, question), "docs": docs} if text else None
 
     def _tuned_result(self, tuned: Dict[str, Any], question: str, routed_ids: List[str],
                       direct: str, suggested_advisors: List[str]) -> Dict[str, Any]:
@@ -831,7 +936,68 @@ class SupervisorAdvisorAgent:
             "suggested_todo": referral.get("referral_todo") if referral.get("needs_referral") else todo,
         }
 
-    async def ask_question(
+    async def _cost_result(self, solved: str, question: str, profile: Dict[str, Any], direct: str) -> Dict[str, Any]:
+        """程式算好的答案；有接 AI 時請它補一句建議，建議裡不准出現新的數字"""
+        tip = None
+        if llm_client.is_live_ready():
+            tip = await llm_client.chat(
+                "你是台灣餐飲創業的成本顧問。系統已經算好答案，你只要補一句實用的建議（50 字內、白話、繁體中文）。不要重複答案，不要寫任何數字，也不要自己計算。",
+                f"創業者：{profile.get('industry', '')}\n問題：{question}\n系統算好的答案：{solved}\n請只寫一句建議。",
+                temperature=0.2,
+            )
+            tip = (tip or "").strip().split("\n")[0][:90]
+            if re.search(r"\d", tip) or len(tip) < 6:
+                tip = None
+        docs = [d for d in knowledge_base.docs if d["id"] == "cost-001"]
+        return {
+            "engine": llm_client.get_status(), "routed_agents": ["cost"], "advisor": direct or "supervisor",
+            "suggested_advisors": [], "sub_results": [], "suggested_todo": None,
+            "integrated_answer": solved + (f"\n\n**建議**：{tip}" if tip else ""),
+            "citations": [market_answer.yours()] + [
+                {"title": c["title"], "agency": c["agency"], "law_article": c["law_article"],
+                 "official_url": c["official_url"], **kb_updater.annotate(c)} for c in docs
+            ],
+            "referral": {"needs_referral": False},
+        }
+
+    def _next_step_result(self, todos: List[Dict[str, Any]], advisor: str) -> Dict[str, Any]:
+        """「我下一步該做什麼」：直接看待辦清單回答"""
+        left = sorted((t for t in todos if not t.get("completed")), key=lambda t: t.get("due_date") or "9999")
+        if left:
+            t = left[0]
+            txt = f"下一步先做這件：**{t['title']}**（{t.get('due_date', '')} 前）。"
+            if t.get("note"):
+                txt += f"\n\n為什麼：{t['note']}。"
+            if t.get("agency"):
+                txt += f"\n\n找誰：{t['agency']}"
+            if left[1:3]:
+                txt += "\n\n做完之後接著：\n" + "\n".join(f"- {x['title']}（{x.get('due_date', '')} 前）" for x in left[1:3])
+            txt += f"\n\n你的待辦清單還有 {len(left)} 件，都可以點進去看步驟。"
+        else:
+            txt = "你的待辦都完成了！可以到「重新執行創業健檢」更新數字，看看還有沒有要補的。"
+        return {
+            "engine": llm_client.get_status(), "routed_agents": [advisor] if advisor in ("cost", "tax", "legal", "marketing") else [],
+            "advisor": advisor or "supervisor", "suggested_advisors": [], "sub_results": [],
+            "citations": [market_answer.from_todo(t) for t in left[:1]],
+            "suggested_todo": None, "integrated_answer": txt, "referral": {"needs_referral": False},
+        }
+
+    async def ask_question(self, question: str, profile: Dict[str, Any], **kw: Any) -> Dict[str, Any]:
+        """每一則回覆都要有參考來源：查不到資料的，標示清楚並告訴使用者去哪裡確認"""
+        result = await self._ask(question, profile, **kw)
+        if not result["citations"]:
+            result["citations"] = market_answer.fallback(result)
+        return result
+
+    def _market_result(self, found: tuple, advisor: str) -> Dict[str, Any]:
+        text, docs = found
+        return {
+            "engine": llm_client.get_status(), "routed_agents": ["marketing"], "advisor": advisor or "supervisor",
+            "suggested_advisors": [], "sub_results": [], "suggested_todo": None, "integrated_answer": text,
+            "citations": [market_answer.cite(d) for d in docs], "referral": {"needs_referral": False},
+        }
+
+    async def _ask(
         self,
         question: str,
         profile: Dict[str, Any],
@@ -840,7 +1006,25 @@ class SupervisorAdvisorAgent:
         image_filename: str = "",
         chat_history: Optional[List[Dict[str, Any]]] = None,
         advisor: str = "",
+        todos: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
+        if not image_base64 and knowledge_base.is_gibberish(question):
+            return {
+                "engine": llm_client.get_status(), "routed_agents": [], "advisor": advisor or "supervisor",
+                "suggested_advisors": [], "sub_results": [], "citations": [], "suggested_todo": None,
+                "integrated_answer": "我看不太懂這個問題，可以換個說法嗎？例如：「擺攤要不要登記？」「青創貸款怎麼申請？」",
+                "referral": {"needs_referral": False},
+            }
+        if not image_base64 and todos and _NEXT.search(question.strip()):
+            return self._next_step_result(todos, advisor)
+        found = None if image_base64 else market_answer.answer(question, profile)
+        if found:
+            return self._market_result(found, advisor)
+        found = None if image_base64 else type_answer.answer(question, profile, live=llm_client.is_live_ready())
+        if found:
+            agent = "cost" if found[1][-1]["id"].startswith("cost") else "marketing"
+            return {**self._market_result(found, advisor), "routed_agents": [agent]}
+        original, question = question, effective_question(question, chat_history)
         routed_ids = self.route_question(
             question,
             has_receipt_image=bool(image_base64),
@@ -856,18 +1040,33 @@ class SupervisorAdvisorAgent:
         direct = advisor if advisor in agent_map else ""
         suggested_advisors: List[str] = []
         if direct:
-            matched = self.match_agents(question)
+            matched = self.match_agents(original)
             if matched and direct not in matched:
                 suggested_advisors = matched
             routed_ids = [direct]
 
+        # 成本題能算的就由程式算，AI 只補一句講解
+        if routed_ids == ["cost"] and not image_base64:
+            solved = cost_answer.answer(original, profile, chat_history)
+            if solved:
+                return await self._cost_result(solved, original, profile, direct)
+
         # 選了自己訓練的模型：法規、稅務題交給它直接看知識庫回答
-        tuned = await self._ask_tuned(question, profile, routed_ids) if not image_base64 else None
+        tuned = await self._ask_tuned(question, profile, routed_ids, direct) if not image_base64 else None
         if tuned:
-            return self._tuned_result(tuned, question, routed_ids, direct, suggested_advisors)
+            owner = {"tax": "tax", "subsidy": "tax", "legal": "legal"}
+            if tuned["docs"] and not direct:
+                routed_ids = list(dict.fromkeys(owner[d["category"]] for d in tuned["docs"] if d["category"] in owner))
+            return self._tuned_result(tuned, original, routed_ids, direct, suggested_advisors)
 
         history_block = _format_chat_history(chat_history)
         doc_context = _build_profile_doc_context(profile)
+        if "cost" in routed_ids:
+            doc_context += f"\n系統算好的數字（只能用這些，不可以自己算或編）：\n{cost_answer.facts(profile)}"
+        card_docs: List[Dict[str, Any]] = []
+        if set(routed_ids) & {"cost", "marketing"}:
+            card_text, card_docs = type_answer.context(original, profile)
+            doc_context += card_text
 
         sub_results: List[Dict[str, str]] = []
         citations_by_id: Dict[str, Dict[str, Any]] = {}
@@ -886,7 +1085,7 @@ class SupervisorAdvisorAgent:
             for doc in res["citations"]:
                 citations_by_id[doc["id"]] = doc
 
-        referral = self.check_individual_case_referral(question)
+        referral = self.check_individual_case_referral(original)
         citations = list(citations_by_id.values())
 
         synth_sys = (
@@ -912,6 +1111,11 @@ class SupervisorAdvisorAgent:
         integrated = await llm_client.chat(
             synth_sys, synth_user, temperature=0.3, image_base64=image_base64, image_mime=image_mime
         )
+        if integrated and routed_ids in (["cost"], ["marketing"]) and llm_client.provider == "aup_tuned":
+            # 小模型會編數字：沒有根據的句子拿掉，全拿光就只給算好的數字
+            source = f"{original}\n{doc_context}\n" + knowledge_base.format_for_prompt(list(citations_by_id.values()))
+            integrated = cost_answer.drop_made_up(integrated, source) or (
+                "這題我手上沒有可靠的資料，不敢亂猜。" + ("目前能確定的是你自己的數字：\n" + cost_answer.facts(profile) if routed_ids == ["cost"] else "可以先看下面的參考來源，或換個更具體的問法。"))
         if not integrated:
             blocks = [f"**【{r['agent_name']}專家分析】**\n{r['opinion']}" for r in sub_results]
             integrated = (
@@ -922,7 +1126,7 @@ class SupervisorAdvisorAgent:
 
         primary_cat = sub_results[0]["agent_name"] if sub_results else "總顧問建議"
         default_todo = {
-            "title": f"跟進辦理：{question[:30]}{'...' if len(question) > 30 else ''}",
+            "title": f"跟進辦理：{original[:30]}{'...' if len(original) > 30 else ''}",
             "category": primary_cat,
             "agency": citations[0]["agency"] if citations else "創業地圖自主檢核",
             "due_days": 7,
@@ -947,7 +1151,7 @@ class SupervisorAdvisorAgent:
                     **kb_updater.annotate(c),
                 }
                 for c in citations
-            ],
+            ] + [market_answer.cite(d) for d in card_docs],
             "referral": referral,
             "suggested_todo": referral.get("referral_todo") if referral.get("needs_referral") else default_todo,
         }
@@ -970,7 +1174,8 @@ class SupervisorAdvisorAgent:
                 f"已核銷完成「{completed_todo['title']}」，創業地圖進度已更新！"
                 f"建議下一步優先處理：{next_item['title']}（主管機關：{next_item['agency']}，期限：{next_item['due_date']}）。"
             )
-        return tip
+        link = next_item.get("source_label") or next_item.get("agency")
+        return f"{tip}\n\n參考來源：{link}" if link else tip
 
     async def review_todo_proof(
         self,

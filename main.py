@@ -3,14 +3,17 @@
 """
 
 import asyncio
+import hashlib
 import os
+import secrets
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import unquote
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -19,7 +22,8 @@ from agent_service.kb_updater import auto_update_enabled, kb_updater
 from agent_service.llm_client import llm_client
 from agent_service.onboarding_chat import onboarding_chat_turn
 from agent_service.welcome import build_profile_from_welcome, welcome_summary
-from agent_service.state_store import state_store
+from agent_service.products import MAX_FILE_BYTES, SheetError, build_template, clean_products, parse_sheet
+from agent_service.state_store import NotLoggedIn, current_session, state_store
 from agent_service.tools import VENUE_TYPES, calculate_cost_and_labor, check_document_readiness
 
 @asynccontextmanager
@@ -50,6 +54,43 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web_app")
 if os.path.exists(WEB_DIR):
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+
+# --- 登入狀態：靠 cookie 認瀏覽器，多人同時用才不會互相蓋掉 ---
+# cookie 名字帶資料夾代號，同一台電腦開兩份網站（不同 port）才不會互相登出
+_COOKIE = "sc_" + hashlib.sha256(BASE_DIR.encode()).hexdigest()[:6]
+
+
+@app.middleware("http")
+async def session_middleware(request: Request, call_next):
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
+    session = {"token": request.cookies.get(_COOKIE, ""), "device": request.cookies.get(_COOKIE + "_d", ""), "changed": False}
+    new_device = not session["device"]
+    if new_device:
+        session["device"] = secrets.token_urlsafe(16)
+    current_session.set(session)
+    # 同一個瀏覽器在別的分頁換了帳號：舊分頁的操作不能寫進新帳號
+    expected = unquote(request.headers.get("x-sc-user", ""))
+    if expected and not request.url.path.startswith("/api/v1/auth/"):
+        actual = state_store.current_email()
+        if actual and actual != expected:
+            return JSONResponse({"detail": "這個瀏覽器已經換成別的帳號了"}, status_code=409, headers={"X-SC-Switched": "1"})
+    response = await call_next(request)
+    opts = {"path": "/", "httponly": True, "samesite": "lax", "max_age": 30 * 86400}
+    if session["changed"]:
+        if session["token"]:
+            response.set_cookie(_COOKIE, session["token"], **opts)
+        else:
+            response.delete_cookie(_COOKIE, path="/")
+    if new_device:
+        response.set_cookie(_COOKIE + "_d", session["device"], **{**opts, "max_age": 365 * 86400})
+    return response
+
+
+@app.exception_handler(NotLoggedIn)
+async def _not_logged_in(_: Request, __: NotLoggedIn) -> JSONResponse:
+    return JSONResponse({"detail": "請先登入"}, status_code=401)
 
 
 # =====================================================================
@@ -91,6 +132,7 @@ class OnboardingRequest(BaseModel):
     venue_type: str = ""
     held_docs: List[str] = Field(default_factory=list)
     unsure_fields: List[str] = Field(default_factory=list)
+    estimated_fields: List[str] = Field(default_factory=list)  # 沒聊到、先用預設值的欄位
     stage: str = "籌備中（預計 1 個月內開賣）"
     startup_budget: float = 50000
     monthly_fixed_cost: float = 8500
@@ -99,6 +141,8 @@ class OnboardingRequest(BaseModel):
     expected_monthly_revenue: float = 65000
     weekly_work_hours: float = 28
     deadline_scale: float = 1.0
+    products: List[Dict[str, Any]] = Field(default_factory=list)  # 多商品的售價與成本
+    products_estimated: bool = False  # 有商品沒填份數，平均值是暫估
 
 
 class WelcomeRequest(BaseModel):
@@ -135,7 +179,22 @@ class HeldDocsRequest(BaseModel):
     held_docs: List[str] = Field(default_factory=list)
 
 
+ChatAdvisor = Literal["", "cost", "tax", "legal", "marketing"]
+
+
+class ChatCreateRequest(BaseModel):
+    title: str = ""
+    advisor: ChatAdvisor = ""
+
+
+class ChatUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    pinned: Optional[bool] = None
+    advisor: Optional[ChatAdvisor] = None
+
+
 class AdvisorAskRequest(BaseModel):
+    chat_id: str = ""
     advisor: str = ""
     save_history: bool = True
     question: str
@@ -280,7 +339,7 @@ async def auth_demo_newbie() -> Dict[str, Any]:
 
 @app.post("/api/v1/auth/google")
 async def auth_google(req: GoogleLoginRequest) -> Dict[str, Any]:
-    user = state_store.google_one_click_login(as_new_user=req.as_new_user)
+    user = state_store.google_one_click_login()
     return {"ok": True, "user": user}
 
 
@@ -301,7 +360,9 @@ async def auth_logout() -> Dict[str, Any]:
 # --- 創業健檢與即時財務模擬 ---
 @app.post("/api/v1/onboarding")
 async def submit_onboarding(req: OnboardingRequest) -> Dict[str, Any]:
+    state_store.get_current_user_record()
     profile = req.model_dump()
+    profile["products"] = clean_products(profile["products"])
     roadmap = await supervisor_agent.generate_onboarding_roadmap(profile)
     updated_user = state_store.save_onboarding_result(profile, roadmap)
     welcome = (state_store.get_current_user_record().get("welcome") or {})
@@ -311,8 +372,11 @@ async def submit_onboarding(req: OnboardingRequest) -> Dict[str, Any]:
 
 
 def _add_partner_referral_todo() -> Dict[str, Any]:
+    title = "合夥開店前，預約新創圓夢網免費真人顧問，談清楚出資、分工與退場方式"
+    if any(t["title"] == title for t in state_store.get_current_user_record()["todos"]):
+        return state_store.get_current_user_public()
     return state_store.add_todo(
-        title="合夥開店前，預約新創圓夢網免費真人顧問，談清楚出資、分工與退場方式",
+        title=title,
         category="轉介真人專家",
         agency="經濟部新創圓夢網／執業律師或記帳士",
         due_days=14,
@@ -325,10 +389,11 @@ def _add_partner_referral_todo() -> Dict[str, Any]:
 @app.post("/api/v1/welcome")
 async def submit_welcome(req: WelcomeRequest) -> Dict[str, Any]:
     """新用戶引導問卷：依答案產出雛形創業地圖與儀表板"""
+    state_store.get_current_user_record()
     ans = req.answers or {}
     profile = build_profile_from_welcome(ans)
     roadmap = await supervisor_agent.generate_onboarding_roadmap(profile)
-    roadmap["advisor_overview"] = welcome_summary(ans, profile)
+    roadmap["advisor_overview"] = welcome_summary(ans, profile) + "\n\n參考來源：你剛剛填的問卷；每件待辦都附主管機關的官方連結。"
     roadmap["is_draft"] = True
     state_store.save_onboarding_result(profile, roadmap)
     if ans.get("partner") == "跟朋友合夥":
@@ -341,6 +406,29 @@ async def submit_welcome(req: WelcomeRequest) -> Dict[str, Any]:
 async def onboarding_chat(req: OnboardingChatRequest) -> Dict[str, Any]:
     """對話式創業健檢：每輪回傳總顧問回覆與更新後的創業資料"""
     return await onboarding_chat_turn(req.messages, req.profile, req.considerations)
+
+
+@app.post("/api/v1/products/parse")
+def parse_products_file(file: UploadFile = File(...)) -> Dict[str, Any]:
+    """讀商品 Excel／CSV，只回傳內容給使用者確認，不存檔"""
+    data = file.file.read(MAX_FILE_BYTES + 1)
+    try:
+        return {"ok": True, **parse_sheet(data, file.filename or "")}
+    except SheetError as e:
+        return {"ok": False, "message": str(e)}
+
+
+@app.get("/api/v1/products/template.xlsx")
+def products_template() -> Response:
+    try:
+        content = build_template()
+    except ImportError:
+        raise HTTPException(status_code=503, detail="這台主機還沒裝 Excel 套件（openpyxl）")
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="products-template.xlsx"'},
+    )
 
 
 @app.get("/api/v1/venue-types")
@@ -389,8 +477,17 @@ async def advisor_ask(req: AdvisorAskRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="請輸入問題或上傳單據照片")
     user_rec = state_store.get_current_user_record()
     profile = user_rec.get("profile") or {}
-    recent_history = (user_rec.get("chat_history") or [])[-8:]
     q_text = req.question.strip() or f"請協助檢核這張單據照片（{req.image_filename or '上傳憑證'}）的報稅與合規注意事項。"
+    # 只看「這一串」的前文，不同主題才不會互相干擾
+    chat = None
+    if req.save_history:
+        if req.chat_id:
+            chat = state_store.get_chat(req.chat_id, user_rec)
+            if not chat:
+                raise HTTPException(status_code=404, detail="找不到這串對話，可能已經刪除了")
+        else:
+            chat = state_store.create_chat(q_text, user=user_rec)
+    recent_history = chat["messages"][-8:] if chat else []
 
     result = await supervisor_agent.ask_question(
         question=q_text,
@@ -399,6 +496,7 @@ async def advisor_ask(req: AdvisorAskRequest) -> Dict[str, Any]:
         image_mime=req.image_mime,
         image_filename=req.image_filename,
         chat_history=recent_history,
+        todos=user_rec.get("todos") or [],
         advisor=req.advisor,
     )
 
@@ -430,14 +528,50 @@ async def advisor_ask(req: AdvisorAskRequest) -> Dict[str, Any]:
         image_filename=req.image_filename,
         image_preview=preview_data,
         assistant_payload=result,
+        chat_id=chat["id"],
+        user=user_rec,
     )
     result["user"] = updated_user
+    result["chat"] = chat
     return result
 
 
-@app.delete("/api/v1/advisor/history")
-async def clear_advisor_history() -> Dict[str, Any]:
-    return {"ok": True, "user": state_store.clear_chat_history()}
+# --- 對話清單：新增、讀取、改名／置頂／固定顧問、刪除、搜尋 ---
+@app.get("/api/v1/chats")
+async def search_chats(q: str = "") -> Dict[str, Any]:
+    return {"ids": state_store.search_chats(q)}
+
+
+@app.post("/api/v1/chats")
+async def create_chat(req: ChatCreateRequest) -> Dict[str, Any]:
+    chat = state_store.create_chat(req.title, req.advisor)
+    return {"chat": chat, "chats": state_store.list_chats()}
+
+
+@app.get("/api/v1/chats/{chat_id}")
+async def get_chat(chat_id: str) -> Dict[str, Any]:
+    chat = state_store.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="找不到這串對話")
+    return {"chat": chat}
+
+
+@app.patch("/api/v1/chats/{chat_id}")
+async def update_chat(chat_id: str, req: ChatUpdateRequest) -> Dict[str, Any]:
+    changes = req.model_dump(exclude_none=True)
+    if "title" in changes:
+        changes["title"] = changes["title"].strip()[:40]
+        if not changes["title"]:
+            raise HTTPException(status_code=400, detail="名稱不能空白")
+    if not state_store.update_chat(chat_id, changes):
+        raise HTTPException(status_code=404, detail="找不到這串對話")
+    return {"chats": state_store.list_chats()}
+
+
+@app.delete("/api/v1/chats/{chat_id}")
+async def delete_chat(chat_id: str) -> Dict[str, Any]:
+    state_store.delete_chat(chat_id)
+    return {"chats": state_store.list_chats()}
 
 
 # --- 待辦清單、LINE/Email 推播、延後 3 天與憑證核銷 ---

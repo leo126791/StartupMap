@@ -104,6 +104,7 @@
             </svg>
             使用 Google 帳號繼續
           </button>
+          <p style="margin:6px 0 0;text-align:center;font-size:12px;color:var(--text-muted);">示範登入，不會連到你真正的 Google 帳號</p>
 
           <div class="divider-line">或</div>
 
@@ -223,6 +224,10 @@
               <button type="button" class="starter-chip" onclick="sendObStarter('我想開一間 20 坪的早午餐店')">我想開一間 20 坪的早午餐店</button>
               <button type="button" class="starter-chip" onclick="sendObStarter('我想開咖啡餐車跑週末市集')">我想開咖啡餐車跑週末市集</button>
             </div>
+            <div class="ob-tools">
+              <button type="button" class="starter-chip ob-tool" onclick="openProductTable(true)"><svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span>上傳商品 Excel</span></button>
+              <button type="button" class="starter-chip ob-tool" onclick="openProductTable(false)"><svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M10 4v16"/></svg><span>填商品表</span></button>
+            </div>
             <form onsubmit="handleObChatSubmit(event)" style="display:flex;gap:10px;align-items:flex-end;">
               <div class="field" style="flex:1;">
                 <textarea id="obChatInput" rows="2" placeholder="說說你的想法…（按 Enter 送出，Shift+Enter 換行）" onkeydown="handleObChatKeydown(event)"></textarea>
@@ -260,6 +265,8 @@
             </div>
 
             <div id="obSlotList" class="ob-slot-grid"></div>
+
+            <div id="obProducts" class="obp" hidden></div>
 
             <div class="obb-tips">
               <div class="obb-tips-title">總顧問提醒</div>
@@ -399,7 +406,7 @@
             </div>
 
             <div id="smMascot" class="sm-mascot">
-              <div id="smBubble" class="sm-bubble" hidden></div>
+              <div id="smBubble" class="sm-bubble" role="status" hidden></div>
               <button type="button" class="sm-mascot-btn" onclick="mascotClick()" aria-label="打開 AI 總顧問">
                 <img id="smMascotImg" src="static/assets/mascot/mascot-idle.webp" alt="" />
               </button>
@@ -554,21 +561,23 @@
 
         <!-- ==================== PAGE 2: AI 總顧問諮詢室 (對應圖 B) ==================== -->
         <section id="pageAdvisor" class="ws-page" data-advisor="supervisor">
-          <div class="page-header adv-header">
-            <div>
-              <h1 class="page-title">AI 顧問團</h1>
-              <p class="page-subtitle">直接問就好，會自動換成最懂的顧問來回答。</p>
+          <div id="chatShell" class="chat-shell">
+          <aside id="chatSide" class="chat-side" aria-label="對話紀錄">
+            <div class="chat-side-top">
+              <button type="button" class="chat-new" onclick="chatNew(true)"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>新對話</button>
+              <button type="button" class="chat-icon" onclick="chatToggleSide()" title="收起對話紀錄" aria-label="收起對話紀錄"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg></button>
             </div>
-            <button class="btn btn-secondary btn-sm" onclick="clearChatHistory()">
-              <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-              清除對話紀錄
-            </button>
-          </div>
-
-          <div id="advTabs" class="adv-tabs" role="group" aria-label="選擇顧問"></div>
-
-          <div class="adv-layout">
+            <label class="chat-search"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg><input id="chatSearch" type="search" placeholder="搜尋對話" aria-label="搜尋對話" oninput="chatSearchType()" /></label>
+            <div id="chatList" class="chat-list"></div>
+          </aside>
+          <div class="chat-scrim" onclick="chatToggleSide(false)"></div>
           <div class="adv-main">
+          <div class="chat-top">
+            <button type="button" class="chat-icon chat-open" onclick="chatToggleSide(true)" title="打開對話紀錄" aria-label="打開對話紀錄"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg></button>
+            <h1 id="chatTitle" class="chat-title">AI 顧問團</h1>
+            <button type="button" id="chatToolBtn" class="chat-chip" onclick="chatToggleTool()" aria-expanded="false"></button>
+            <details id="chatWho" class="chat-who"><summary class="chat-chip"></summary><div class="chat-who-menu" role="group" aria-label="選擇由誰回答"></div></details>
+          </div>
           <!-- 對話主框架（點儀表板的「向 AI 總顧問提問」時，會整塊移到右側抽屜裡） -->
           <div id="advisorChatHome"></div>
           <div id="advisorChatFrame" class="chat-frame">
@@ -603,7 +612,7 @@
             </div>
           </div>
           </div>
-          <aside id="advRail" class="adv-rail" aria-label="顧問資訊與工具"></aside>
+          <aside id="advRail" class="adv-rail" aria-label="顧問小工具" hidden></aside>
           </div>
         </section>
 
@@ -633,7 +642,7 @@
       <p style="margin:0 0 16px;font-size:13.5px;color:var(--text-muted);">請輸入你的註冊電子信箱並設定新密碼，完成後即可直接登入。</p>
       <div class="field" style="margin-bottom:12px;">
         <label for="rstEmailInput">註冊電子信箱</label>
-        <input id="rstEmailInput" type="email" value="owner@demo.tw" />
+        <input id="rstEmailInput" type="email" />
       </div>
       <div class="field" style="margin-bottom:18px;">
         <label for="rstPwdInput">新密碼（至少 4 碼）</label>
@@ -682,6 +691,31 @@
   </div>
 
   <!-- ==================== MODAL: AI 推論引擎設定 (Gemini / AMD AUP GPU) ==================== -->
+  <!-- 商品表：手動填或上傳 Excel，按確認才會存 -->
+  <div id="modalProducts" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="prodTitle">
+    <div class="modal-panel prod-panel">
+      <h2 id="prodTitle" style="margin:0 0 6px;font-size:19px;">商品表</h2>
+      <p style="margin:0 0 14px;font-size:13.5px;color:var(--text-muted);">一列一樣商品。成本是一份的食材＋包材，不含租金和人力。不知道一天賣幾份可以先空著。</p>
+      <div class="prod-bar">
+        <input id="prodFile" type="file" accept=".xlsx,.xlsm,.csv" hidden onchange="uploadProductFile(this)" />
+        <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('prodFile').click()">上傳 Excel</button>
+        <a class="btn btn-ghost btn-sm" href="api/v1/products/template.xlsx" download="商品表範本.xlsx">下載範本</a>
+      </div>
+      <div id="prodMsg" class="prod-msg" role="status" hidden></div>
+      <div class="prod-scroll">
+        <table class="prod-table">
+          <thead><tr><th>商品</th><th>售價</th><th>每份成本</th><th>一天賣幾份</th><th>毛利率</th><th><span class="sr-only">刪除</span></th></tr></thead>
+          <tbody id="prodRows"></tbody>
+        </table>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="addProductRow()">＋ 新增一樣</button>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modalProducts')">取消</button>
+        <button type="button" class="btn btn-primary" id="btnProdSave" onclick="saveProductTable()">確認，存進商品表</button>
+      </div>
+    </div>
+  </div>
+
   <div id="modalEngine" class="modal-overlay">
     <div class="modal-panel">
       <h2 style="margin:0 0 6px;font-size:19px;">AI 模型推論引擎設定</h2>
@@ -753,7 +787,7 @@
         </div>
       </div>
       <div style="display:flex;gap:6px;">
-        <button type="button" class="btn btn-ghost btn-sm" onclick="expandAdvisorDrawer()" title="開啟完整諮詢室">展開</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="expandAdvisorDrawer()" title="打開完整的對話頁">展開</button>
         <button type="button" class="btn btn-ghost btn-sm" onclick="closeAdvisorDrawer()" title="關閉" aria-label="關閉">✕</button>
       </div>
     </div>

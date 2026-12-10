@@ -2,11 +2,60 @@
 商業級專案狀態資料庫 (支援多帳號、多產業模板、顧問對話歷史持久化、LINE/Email 推播紀錄、憑證縮圖核銷)
 """
 
+import hashlib
 import json
 import os
+import re
+import secrets
 import uuid
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
+
+# 這次連線是哪個瀏覽器（main.py 的 session_middleware 依 cookie 填入）：{"token", "device", "changed"}
+current_session: ContextVar[Optional[Dict[str, Any]]] = ContextVar("current_session", default=None)
+MAX_SESSIONS = 500
+
+
+class NotLoggedIn(Exception):
+    """這個瀏覽器還沒登入"""
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _todo_key(title: str, city: str) -> str:
+    """同一件待辦重新產生時，縣市和數字可能不同，拿掉之後再比對"""
+    for word in (city, "所在縣市"):
+        if word:
+            title = title.replace(word, "")
+    return re.sub(r"\d[\d,]*", "#", title)
+
+
+def merge_todos(old: List[Dict[str, Any]], new: List[Dict[str, Any]], old_city: str, new_city: str) -> List[Dict[str, Any]]:
+    """重做健檢：沿用做過的進度，自己加的待辦留著；不再適用又還沒做的才拿掉"""
+    by_key = {_todo_key(t["title"], old_city): t for t in old}
+    used = set()
+    merged = []
+    for n in new:
+        o = by_key.get(_todo_key(n["title"], new_city))
+        if o and o["id"] not in used:
+            used.add(o["id"])
+            for k in ("id", "completed", "completed_at", "proof_filename", "proof_note", "proof_image_preview", "postponed_count", "step"):
+                if k in o:
+                    n[k] = o[k]
+            if o.get("postponed_count"):
+                n["due_date"] = o["due_date"]
+        merged.append(n)
+    # 自己加的（或顧問建議加入的）編號是 8 碼，健檢自動產生的是 6 碼
+    kept = [
+        t for t in old
+        if t["id"] not in used and (
+            re.fullmatch(r"todo-[0-9a-f]{8}", t["id"]) or t.get("completed") or t.get("step") or t.get("proof_filename")
+        )
+    ]
+    return kept + merged
 
 
 class StateStore:
@@ -168,7 +217,7 @@ class StateStore:
         }
         return {
             "schema_version": 3,
-            "current_user_email": None,
+            "sessions": {},
             "users": {
                 "newbie@demo.tw": {
                     "email": "newbie@demo.tw",
@@ -294,10 +343,11 @@ class StateStore:
     def login_user(self, email: str, password: str) -> Dict[str, Any]:
         email_key = email.strip().lower()
         user = self.state["users"].get(email_key)
+        if user and not user.get("password"):
+            raise ValueError("這個帳號是用 Google 登入的，請按「使用 Google 帳號繼續」。")
         if not user or user.get("password") != password:
             raise ValueError("電子信箱或密碼不正確。若忘記密碼，請點選下方「重設密碼」。")
-        # 確保體驗帳號 newbie@demo.tw 每次從登入頁點擊都能方便體驗首次健檢（若尚未建立 profile）
-        self.state["current_user_email"] = email_key
+        self._bind_session(email_key)
         self.save()
         return self._public_user(user)
 
@@ -305,13 +355,20 @@ class StateStore:
         """讓新創業者快速體驗按鈕每次都能完整體驗首次健檢流程"""
         default_newbie = self._default_state()["users"]["newbie@demo.tw"]
         self.state["users"]["newbie@demo.tw"] = default_newbie
-        self.state["current_user_email"] = "newbie@demo.tw"
+        self._bind_session("newbie@demo.tw")
         self.save()
         return self._public_user(default_newbie)
 
-    def google_one_click_login(self, as_new_user: bool = False) -> Dict[str, Any]:
-        email_key = "google_founder@demo.tw" if as_new_user else "owner@demo.tw"
-        if email_key not in self.state["users"] or as_new_user:
+    def google_one_click_login(self) -> Dict[str, Any]:
+        """示範用的 Google 登入（沒有真的連 Google）：每個瀏覽器固定對應一個帳號，再登入資料都還在"""
+        session = current_session.get() or {}
+        device = _hash(session.get("device") or "local")[:12]
+        devices = self.state.setdefault("google_devices", {})
+        if device not in devices:
+            old = "google_founder@demo.tw"  # 舊版大家共用的帳號，給第一個登入的瀏覽器接手
+            devices[device] = old if not devices else f"google_{device}@demo.tw"
+        email_key = devices[device]
+        if email_key not in self.state["users"]:
             self.state["users"][email_key] = {
                 "email": email_key,
                 "name": "Google 創業帳號",
@@ -324,9 +381,9 @@ class StateStore:
                 "todos": [],
                 "chat_history": [],
                 "push_logs": [],
-                "latest_advisor_tip": "已透過 Google 驗證登入，請完成首次創業健檢以建立創業地圖。",
+                "latest_advisor_tip": "已登入，請完成首次創業健檢以建立創業地圖。",
             }
-        self.state["current_user_email"] = email_key
+        self._bind_session(email_key)
         self.save()
         return self._public_user(self.state["users"][email_key])
 
@@ -335,27 +392,51 @@ class StateStore:
         user = self.state["users"].get(email_key)
         if not user:
             raise ValueError("查無此註冊信箱，請確認輸入是否正確或先建立新帳號。")
+        if user.get("auth_provider") == "google":
+            raise ValueError("這個帳號是用 Google 登入的，不需要密碼。")
         if not new_password or len(new_password) < 4:
             raise ValueError("新密碼長度至少需 4 個字元。")
         user["password"] = new_password
         self.save()
         return {"ok": True, "message": f"帳號 {email_key} 密碼已更新，請使用新密碼登入。"}
 
-    def logout_user(self) -> None:
-        self.state["current_user_email"] = None
-        self.save()
+    # ---------- 登入狀態：每個瀏覽器各自一張，不會互相蓋掉 ----------
+    def _bind_session(self, email: str) -> None:
+        self.logout_user(save=False)
+        session = current_session.get()
+        if session is None:  # 不是從網頁來的（例如測試腳本）
+            session = {}
+            current_session.set(session)
+        session["token"] = secrets.token_urlsafe(32)
+        session["changed"] = True
+        sessions = self.state.setdefault("sessions", {})
+        sessions[_hash(session["token"])] = email
+        while len(sessions) > MAX_SESSIONS:
+            sessions.pop(next(iter(sessions)))
+
+    def logout_user(self, save: bool = True) -> None:
+        session = current_session.get()
+        if session and session.get("token"):
+            self.state.setdefault("sessions", {}).pop(_hash(session["token"]), None)
+            session["token"] = ""
+            session["changed"] = True
+        if save:
+            self.save()
+
+    def current_email(self) -> Optional[str]:
+        token = (current_session.get() or {}).get("token")
+        email = self.state.get("sessions", {}).get(_hash(token)) if token else None
+        return email if email in self.state["users"] else None
 
     def get_current_user_record(self) -> Dict[str, Any]:
-        email = self.state.get("current_user_email")
-        if email and email in self.state["users"]:
-            return self.state["users"][email]
-        return self.state["users"]["owner@demo.tw"]
+        email = self.current_email()
+        if not email:
+            raise NotLoggedIn()
+        return self.state["users"][email]
 
     def get_current_user_public(self) -> Optional[Dict[str, Any]]:
-        email = self.state.get("current_user_email")
-        if not email or email not in self.state["users"]:
-            return None
-        return self._public_user(self.state["users"][email])
+        email = self.current_email()
+        return self._public_user(self.state["users"][email]) if email else None
 
     def _public_user(self, user: Dict[str, Any]) -> Dict[str, Any]:
         todos = self.enrich_todos(user.get("todos", []))
@@ -370,7 +451,7 @@ class StateStore:
             "profile": user.get("profile"),
             "roadmap": user.get("roadmap"),
             "todos": todos,
-            "chat_history": user.get("chat_history", []),
+            "chats": self.list_chats(user),
             "push_logs": user.get("push_logs", []),
             "latest_advisor_tip": user.get("latest_advisor_tip", ""),
             "welcome": user.get("welcome"),
@@ -387,14 +468,16 @@ class StateStore:
     # ==================== 健檢與對話紀錄 ====================
     def save_onboarding_result(self, profile: Dict[str, Any], roadmap: Dict[str, Any]) -> Dict[str, Any]:
         user = self.get_current_user_record()
+        old_city = (user.get("profile") or {}).get("city") or ""
+        todos = merge_todos(user.get("todos") or [], roadmap.get("todos", []), old_city, profile.get("city") or "")
         user["is_first_time"] = False
         user["profile"] = profile
         user["role_title"] = f"{profile.get('brand_name', '新創品牌')}・主理人"
         user["roadmap"] = roadmap
-        user["todos"] = roadmap.get("todos", [])
+        user["todos"] = todos
         user["latest_advisor_tip"] = roadmap.get("advisor_overview", "")
-        if not user.get("chat_history"):
-            user["chat_history"] = [
+        if not self._chats(user):
+            user["chat_history"] = [  # 歡迎訊息，下次讀取時會自動變成第一串對話
                 {
                     "id": f"msg-{uuid.uuid4().hex[:6]}",
                     "role": "assistant",
@@ -423,16 +506,107 @@ class StateStore:
         self.save()
         return self._public_user(user)
 
+    # ---------- 對話：每個主題各存一串 ----------
+    @staticmethod
+    def _new_chat(title: str, advisor: str = "", messages: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        return {
+            "id": f"chat-{uuid.uuid4().hex[:10]}",
+            "title": title,
+            "advisor": advisor,  # 空字串＝由總顧問自動分派；填顧問代號＝整串固定由他回答
+            "pinned": False,
+            "created_at": now,
+            "updated_at": now,
+            "messages": messages or [],
+        }
+
+    def _chats(self, user: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """取得這位使用者的所有對話；舊版只有一串的紀錄會自動搬成第一串"""
+        chats = user.setdefault("chats", [])
+        old = user.pop("chat_history", None)
+        if old:
+            asked = any(m.get("role") == "user" for m in old)
+            chat = self._new_chat("之前的對話" if asked else "歡迎使用", messages=old)
+            stamp = str(old[-1].get("timestamp") or "")
+            if stamp:
+                chat["created_at"] = chat["updated_at"] = f"{stamp}:00"
+            chats.append(chat)
+            self.save()
+        return chats
+
+    def list_chats(self, user: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """側欄用的清單（不含對話內容）：最近聊過的排前面"""
+        chats = self._chats(user or self.get_current_user_record())
+        rows = []
+        for c in chats:
+            used = [m.get("advisor") or "supervisor" for m in c["messages"] if m.get("role") == "assistant"]
+            rows.append({
+                **{k: c.get(k) for k in ("id", "title", "advisor", "pinned", "updated_at")},
+                "advisors": list(dict.fromkeys(reversed(used)))[:3],
+            })
+        return sorted(rows, key=lambda r: r["updated_at"], reverse=True)
+
+    def get_chat(self, chat_id: str, user: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        chats = self._chats(user or self.get_current_user_record())
+        return next((c for c in chats if c["id"] == chat_id), None)
+
+    def create_chat(self, title: str, advisor: str = "", user: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        user = user or self.get_current_user_record()
+        chat = self._new_chat(self.make_chat_title(title), advisor)
+        self._chats(user).append(chat)
+        self.save()
+        return chat
+
+    @staticmethod
+    def make_chat_title(question: str) -> str:
+        """用第一句話當標題：拿掉開頭的客套話，只留前 20 個字"""
+        t = " ".join(question.split())
+        for lead in ("請問", "我想問", "想問", "可以幫我", "請幫我", "幫我"):
+            if t.startswith(lead) and len(t) > len(lead) + 2:
+                t = t[len(lead):].lstrip("，, ")
+                break
+        return (t[:20] + "…" if len(t) > 20 else t) or "新對話"
+
+    def update_chat(self, chat_id: str, changes: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        chat = self.get_chat(chat_id)
+        if chat:
+            chat.update(changes)
+            self.save()
+        return chat
+
+    def delete_chat(self, chat_id: str) -> bool:
+        user = self.get_current_user_record()
+        chats = self._chats(user)
+        keep = [c for c in chats if c["id"] != chat_id]
+        user["chats"] = keep
+        self.save()
+        return len(keep) < len(chats)
+
+    def search_chats(self, keyword: str) -> List[str]:
+        kw = keyword.strip().lower()
+        return [
+            c["id"] for c in self._chats(self.get_current_user_record())
+            if kw in c["title"].lower() or any(kw in str(m.get("content", "")).lower() for m in c["messages"])
+        ]
+
     def append_chat_turn(
         self,
         user_question: str,
         image_filename: str,
         image_preview: str,
         assistant_payload: Dict[str, Any],
+        chat_id: str,
+        user: Dict[str, Any],
     ) -> Dict[str, Any]:
-        user = self.get_current_user_record()
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
-        history = user.setdefault("chat_history", [])
+        chat = self.get_chat(chat_id, user)
+        if not chat:  # 等回答的時候，使用者把這串刪掉了
+            return self._public_user(user)
+        now = datetime.now()
+        now_str = now.strftime("%Y-%m-%d %H:%M")
+        history = chat["messages"]
+        if not any(m.get("role") == "user" for m in history) and chat["title"] == "歡迎使用":
+            chat["title"] = self.make_chat_title(user_question)
+        chat["updated_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
         history.append(
             {
                 "id": f"msg-u-{uuid.uuid4().hex[:6]}",
@@ -467,12 +641,6 @@ class StateStore:
         profile = user.get("profile") or {}
         profile["held_docs"] = list(held_docs)
         user["profile"] = profile
-        self.save()
-        return self._public_user(user)
-
-    def clear_chat_history(self) -> Dict[str, Any]:
-        user = self.get_current_user_record()
-        user["chat_history"] = []
         self.save()
         return self._public_user(user)
 

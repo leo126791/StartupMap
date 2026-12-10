@@ -4,6 +4,7 @@ AI Agent 專屬 Python 工具庫 (Deterministic Tools)
 """
 
 import math
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
 
@@ -52,13 +53,13 @@ def calculate_cost_and_labor(
     warnings: List[str] = []
     if gross_margin_pct < 55:
         warnings.append(
-            f"毛利率僅 {gross_margin_pct}%（餐飲烘焙建議 60%~70%），扣除冷鏈耗損與行銷後容易沒利潤。"
+            f"毛利率 {gross_margin_pct}%，再扣掉租金、人力和耗損後可能剩不多（經驗提醒，不是官方標準）。"
         )
     if expected_monthly_profit <= 0:
         warnings.append(
             f"預估月營收 NT${int(expected_monthly_revenue):,} 尚未跨過損益兩平線（需 NT${bep_revenue:,}），每月將虧損 NT${abs(expected_monthly_profit):,}。"
         )
-    elif real_hourly_wage < 190:
+    elif real_hourly_wage < minimum_hourly_wage():
         warnings.append(
             f"警訊：納入每週 {weekly_work_hours} 小時備料烘烤與客服工時後，你的真實時薪僅 NT${real_hourly_wage}/時（低於基本工資時薪），小心陷入『忙到累倒卻沒賺錢』的陷阱！"
         )
@@ -76,6 +77,16 @@ def calculate_cost_and_labor(
         "real_hourly_wage": real_hourly_wage,
         "warnings": warnings,
     }
+
+
+def minimum_hourly_wage() -> int:
+    """法定最低工資時薪（勞動部 115 年 10 月 16 日發布：115 年 196 元、116 年 205 元）"""
+    return 205 if datetime.now(timezone(timedelta(hours=8))).year >= 2027 else 196
+
+
+def has_fixed_place(venue_type: str) -> bool:
+    """有店面或固定攤位：不論營業額，開業前都要辦稅籍登記（高雄國稅局 115/7/8 新聞稿）"""
+    return any(k in (venue_type or "") for k in ["實體店面", "固定攤位", "百貨", "快閃"])
 
 
 def evaluate_tax_threshold(
@@ -97,12 +108,31 @@ def evaluate_tax_threshold(
     elif "實體店面" in venue_type:
         venue_note = "【實體店面】具固定營業場所，開賣前須辦妥商業／公司登記與稅籍登記；若位於熱門商圈或導入 POS 系統，國稅局可能核定使用統一發票。"
     elif "移動餐車" in venue_type or "流動攤" in venue_type:
-        venue_note = "【移動餐車／流動攤】月營業額未滿 20 萬元通常可核定為小規模營業人（免用統一發票、1% 查定課徵），但達起徵點仍須以戶籍地或登記地址辦理稅籍登記並留存進貨單據。"
+        venue_note = "【移動餐車／流動攤】如果其實固定在同一個位置擺，開業前就要先辦稅籍登記；沒有固定地點的，請先問所在地國稅局要不要辦。月營業額未滿 20 萬元通常可核定為小規模營業人（免用統一發票、1% 查定課徵），進貨單據要留存。"
     elif "市集" in venue_type or "固定攤位" in venue_type:
-        venue_note = "【市集／商圈固定攤位】月營業額介於 10 萬～20 萬元多可核定免用統一發票（1% 營業稅），主辦單位若有開發票或統編要求則需配合辦理。"
+        venue_note = "【市集／商圈固定攤位】有固定攤位，不論營業額多少，開業前都要先辦稅籍登記。月營業額介於 10 萬～20 萬元多可核定免用統一發票（1% 營業稅），主辦單位若有開發票或統編要求則需配合辦理。"
     elif "居家工作室" in venue_type:
         venue_note = "【居家工作室】以住家辦理稅籍登記時，房屋稅與地價稅可向地方稅務局申請按實際營業面積（最低 1/6）課徵營業用稅率，減少額外稅負。"
 
+    if expected_monthly_revenue < threshold and has_fixed_place(venue_type) and not force_invoice_by_venue:
+        return {
+            "status": "開業前須辦稅籍登記（營業額未達起徵點，可免徵營業稅）",
+            "tax_rate": "0%（未達起徵點）",
+            "invoice_required": False,
+            "venue_note": venue_note,
+            "summary": (
+                f"你有固定的店面或攤位，不論賣多少、就算只是試營運，都要在開始營業前向國稅局辦稅籍登記。預估月營收 NT${int(expected_monthly_revenue):,} 未達{threshold_label}，核定為小規模營業人可免徵營業稅。"
+                + (f"\n{venue_note}" if venue_note else "")
+            ),
+        }
+    if expected_monthly_revenue < threshold and ("移動餐車" in venue_type or "流動攤" in venue_type):
+        return {
+            "status": "先問國稅局要不要辦稅籍登記（營業額未達起徵點，可免徵營業稅）",
+            "tax_rate": "0%（未達起徵點）",
+            "invoice_required": False,
+            "venue_note": venue_note,
+            "summary": f"預估月營收 NT${int(expected_monthly_revenue):,} 未達{threshold_label}，核定為小規模營業人可免徵營業稅。\n{venue_note}",
+        }
     if expected_monthly_revenue < threshold and not force_invoice_by_venue:
         return {
             "status": "暫免稅籍登記（預警觀察期）",
@@ -426,7 +456,7 @@ DOCUMENT_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "tax_registration",
-        "label": "稅籍登記證明（實體店面營業前／網售與流動攤達起徵點時）",
+        "label": "稅籍登記證明（店面與固定攤位營業前／網售達起徵點時）",
         "applies_to": None,
         "revenue_gated": True,
         "agency": "財政部國稅局",
@@ -456,7 +486,7 @@ def check_document_readiness(
         applies = rule.get("applies_to")
         if applies is not None and venue_type not in applies:
             continue
-        if rule.get("revenue_gated") and expected_monthly_revenue < threshold:
+        if rule.get("revenue_gated") and expected_monthly_revenue < threshold and not has_fixed_place(venue_type):
             continue
         items.append(
             {

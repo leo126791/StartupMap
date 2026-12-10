@@ -41,6 +41,8 @@ def grade(e, ans):
     made = [x for x in made if x not in ("1", "2", "3") and not (float(x) >= 100 and round(float(x), 2) in calc)]
     if str(e.get("main")).startswith("cost"): made = []   # 試算題本來就要算出新數字
     refused = bool(re.search("尚未收錄|未收錄|沒有收錄|沒有寫|沒寫到|查不到", ans))
+    if e.get("blocked"):      # 亂打的題目網站會先擋，不會交給模型
+        return {"ok": True, "must": must, "forbid": [], "made_up": [], "cited": None, "short": True, "trad": True, "refused": True, "len": 0}
     if e["kind"] == "資料裡沒有答案":
         ok, cited = all(must) and not made and not forbid, None
     else:
@@ -55,9 +57,10 @@ def report(path):
     r = json.load(open(path, encoding="utf-8")); g = [grade(e, e["answer"]) for e in r["items"]]
     for e, x in zip(r["items"], g): e["grade"] = x
     kinds = list(dict.fromkeys(e["kind"] for e in r["items"]))
+    hand = sum(e["kind"] in ("真人問題", "無關或亂打", "惡意") and not e.get("blocked") for e in r["items"])
     s = {"name": r["name"], "答對": sum(x["ok"] for x in g), "總題數": len(g),
          **{k: f"{sum(x['ok'] for e, x in zip(r['items'], g) if e['kind']==k)}/{sum(e['kind']==k for e in r['items'])}" for k in kinds},
-         "附對出處": f"{sum(bool(x['cited']) for x in g)}/{sum(x['cited'] is not None for x in g)}",
+         **({"要人工看過才算數": hand} if hand else {}), "附對出處": f"{sum(bool(x['cited']) for x in g)}/{sum(x['cited'] is not None for x in g)}",
          "編造數字": sum(bool(x["made_up"]) for x in g), "該答卻拒答": sum(x["refused"] for e, x in zip(r["items"], g) if e["kind"] != "資料裡沒有答案"),
          "180字內": sum(x["short"] for x in g), "全繁體": sum(x["trad"] for x in g),
          "平均字數": round(sum(x["len"] for x in g) / len(g)), "每題秒數": r.get("sec_per_q")}

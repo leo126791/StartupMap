@@ -140,7 +140,7 @@ def answer(question: str, profile: Dict[str, Any], history: Optional[List[Dict[s
     # 1. 哪一樣最賺
     if re.search(r"(哪|那)(一)?(樣|個|種|款|項).{0,8}(賺|利潤|毛利|划算|主打|主力|推)|(最賺|賺最多|毛利最高|利潤最高|最不賺|最好賺)", q):
         if len(items) < 2:
-            return "你目前只記了一樣商品，還沒辦法比。可以在「重新執行創業健檢」裡加上其他商品的售價和成本，或上傳 Excel，我就能幫你排名。"
+            return "你目前只記了一樣商品，還沒辦法比。可以在「修改我的資料」裡加上其他商品的售價和成本，或上傳 Excel，我就能幫你排名。"
         w, est = weights(items)
         rows = sorted(zip(items, w), key=lambda t: t[0]["price"] - t[0]["cost"], reverse=True)
         best = rows[0][0]
@@ -224,3 +224,12 @@ def drop_made_up(text: str, sources: str) -> str:
             keep.append(s)
     out = re.sub(r"\n{3,}", "\n\n", "".join(keep)).strip()
     return out if len(out) >= 12 else ""
+
+
+def say_daily(text: str, profile: Dict[str, Any]) -> str:
+    """AI 常把「每天要賣 16 份」講成「要賣 16 份」，差 25 倍，補回「每天」"""
+    need = _calc(state(profile)).get("need")
+    if not need:
+        return text
+    return re.sub(rf"(每天|一天|每日|天)?([^。，,；\n天日月]{{0,3}}?)((?:至少)?(?:需要|要|得|只要)?(?:至少)?賣(?:到|出|約|大約)?\s*\**{need}\**\s*(?:份|杯|個|碗))",
+                  lambda m: m.group(0) if m.group(1) else f"{m.group(2)}每天{m.group(3)}", text)

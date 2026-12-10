@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from agent_service import cost_answer, market_answer, tuned_prompt, type_answer
+from agent_service import cost_answer, market_answer, promo, tuned_prompt, type_answer
 from agent_service.kb_updater import kb_updater
 from agent_service.knowledge_base import knowledge_base
 from agent_service.llm_client import llm_client
@@ -299,6 +299,9 @@ def tidy_tuned(text: str, question: str) -> str:
         if not re.match(r"^(不|無法|沒辦法|很可惜|抱歉)", text):
             text = re.sub(r"^(可以|能|行|符合)(申請|的)?[，,、。 ]", "", text)
             text = f"不行，{age.group(1)} 歲不在 18～45 歲的申請範圍內。" + ("" if "不能申請" in first or "超過" in first else "\n") + (text if not yes else "\n".join(text.split("\n")[1:]))
+    if re.search(r"登錄", question) and re.search(r"食品|非登不可|業者", question) and re.search(r"什麼時候|何時|多久前|開店前|開賣前|先", question) \
+            and "尚未收錄" not in text and not re.search(r"(營業|開店|開賣)(之)?前", text):
+        text = "**開始賣之前就要登錄好。**\n" + text
     return text.strip()
 
 
@@ -974,7 +977,7 @@ class SupervisorAdvisorAgent:
                 txt += "\n\n做完之後接著：\n" + "\n".join(f"- {x['title']}（{x.get('due_date', '')} 前）" for x in left[1:3])
             txt += f"\n\n你的待辦清單還有 {len(left)} 件，都可以點進去看步驟。"
         else:
-            txt = "你的待辦都完成了！可以到「重新執行創業健檢」更新數字，看看還有沒有要補的。"
+            txt = "你的待辦都完成了！可以到「修改我的資料」更新數字，看看還有沒有要補的。"
         return {
             "engine": llm_client.get_status(), "routed_agents": [advisor] if advisor in ("cost", "tax", "legal", "marketing") else [],
             "advisor": advisor or "supervisor", "suggested_advisors": [], "sub_results": [],
@@ -1025,6 +1028,10 @@ class SupervisorAdvisorAgent:
             agent = "cost" if found[1][-1]["id"].startswith("cost") else "marketing"
             return {**self._market_result(found, advisor), "routed_agents": [agent]}
         original, question = question, effective_question(question, chat_history)
+        if not image_base64 and advisor in ("", "supervisor", "marketing"):
+            found = await promo.answer(question, original, profile, chat_history, _format_chat_history(chat_history) if chat_history else "")
+            if found:
+                return self._market_result(found, advisor)
         routed_ids = self.route_question(
             question,
             has_receipt_image=bool(image_base64),
@@ -1116,6 +1123,8 @@ class SupervisorAdvisorAgent:
             source = f"{original}\n{doc_context}\n" + knowledge_base.format_for_prompt(list(citations_by_id.values()))
             integrated = cost_answer.drop_made_up(integrated, source) or (
                 "這題我手上沒有可靠的資料，不敢亂猜。" + ("目前能確定的是你自己的數字：\n" + cost_answer.facts(profile) if routed_ids == ["cost"] else "可以先看下面的參考來源，或換個更具體的問法。"))
+        if integrated and "cost" in routed_ids:
+            integrated = cost_answer.say_daily(integrated, profile)
         if not integrated:
             blocks = [f"**【{r['agent_name']}專家分析】**\n{r['opinion']}" for r in sub_results]
             integrated = (

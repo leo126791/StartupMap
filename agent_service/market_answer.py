@@ -236,7 +236,7 @@ def cite(doc: Dict[str, Any], tag: str = "") -> Dict[str, Any]:
 
 
 def yours() -> Dict[str, Any]:
-    return cite({"title": "你在創業健檢填的數字", "agency": "你自己", "law_article": "可以在「重新執行創業健檢」修改", "official_url": ""}, "you")
+    return cite({"title": "你在創業健檢填的數字", "agency": "你自己", "law_article": "可以在「修改我的資料」修改", "official_url": ""}, "you")
 
 
 def from_todo(t: Dict[str, Any]) -> Dict[str, Any]:

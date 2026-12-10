@@ -1485,15 +1485,12 @@ body.wz-animating { overflow: hidden; }
 .sm-station.is-open .sm-st-img { transform: translateY(-4px) scale(1.04); }
 
 /* 關卡任務面板 */
-.sm-panel { position: absolute; z-index: 5; width: 360px; max-height: 440px; overflow: auto; padding: 16px 18px;
-  border-radius: 16px; background: rgba(13,19,48,.86); border: 1px solid rgba(129,140,248,.4);
-  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 18px 40px -12px rgba(0,0,0,.6);
+.sm-panel[hidden] { display: none; }
+.sm-panel { position: fixed; inset: 0; z-index: 90; overflow: auto; color: #E2E8F0;
+  background: radial-gradient(1100px 600px at 12% 0%, rgba(34,211,238,.13), transparent 60%), radial-gradient(1000px 700px at 95% 100%, rgba(129,140,248,.17), transparent 60%), #070B1F;
   animation: smPanelIn .22s ease-out;
   --text-primary: #E2E8F0; --text-secondary: #A5B4CC; --text-muted: #7C8BA8; --border: rgba(148,163,184,.22);
   --bg-canvas: rgba(255,255,255,.04); --bg-surface: rgba(255,255,255,.04); --bg-subtle: rgba(255,255,255,.06); --brand: #A5B4FC; }
-.sm-panel.wide { width: 640px; max-height: 450px; }
-.sm-panel::before { content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: 2px;
-  background: linear-gradient(90deg, transparent, #22D3EE, #818CF8, #C084FC, transparent); }
 @keyframes smPanelIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .smp-head { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
 .smp-title { font-size: 16px; font-weight: 800; color: #fff; }
@@ -1546,9 +1543,6 @@ body.wz-animating { overflow: hidden; }
   .sm-station { position: relative; left: auto !important; top: auto !important; transform: none; flex-direction: row; gap: 12px; align-items: center; text-align: left; padding: 4px 0; }
   .sm-st-img, .sm-station.is-current .sm-st-img { width: 88px; flex-shrink: 0; }
   .sm-st-text { display: flex; flex-direction: column; }
-  .sm-panel, .sm-panel.wide { position: fixed; left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 72vh;
-    border-radius: 18px 18px 0 0; z-index: 60; }
-  .sm-panel .dash-tools .kpi-grid { grid-template-columns: 1fr 1fr; }
   .sm-mascot { right: 14px; bottom: 14px; }
   .sm-bubble { max-width: 220px; }
 }
@@ -2126,3 +2120,54 @@ button.kb-tag { cursor: pointer; }
 .obp-row em { font-style: normal; color: var(--text-secondary); white-space: nowrap; }
 .obp-row em:nth-child(3), .obp-row strong { text-align: right; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ==================== 關卡整頁 ==================== */
+body.stage-open { overflow: hidden; }
+.smp-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 20px; padding: 14px clamp(16px, 4vw, 56px);
+  background: rgba(7,11,31,.92); border-bottom: 1px solid rgba(129,140,248,.25); }
+.smp-back { flex-shrink: 0; padding: 10px 20px; border-radius: 999px; border: 1px solid rgba(103,232,249,.5); background: rgba(34,211,238,.12);
+  color: #CFFAFE; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.smp-back:hover { background: rgba(34,211,238,.24); }
+.smp-tabs { display: flex; gap: 8px; overflow-x: auto; margin-left: auto; }
+.smp-tab { flex-shrink: 0; padding: 10px 16px; border-radius: 999px; border: 1px solid transparent; background: none; color: #A5B4CC;
+  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.smp-tab:hover { background: rgba(129,140,248,.14); color: #fff; }
+.smp-tab.on { background: rgba(129,140,248,.25); border-color: rgba(129,140,248,.6); color: #fff; }
+.smp-back:focus-visible, .smp-tab:focus-visible, .smp-btn:focus-visible { outline: 2px solid #67E8F9; outline-offset: 2px; }
+.smp-page { max-width: 1320px; margin: 0 auto; padding: clamp(20px, 3.5vw, 48px) clamp(16px, 4vw, 56px) 80px;
+  display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px); align-items: start; }
+.smp-hero { position: sticky; top: 100px; }
+.smp-hero img { width: 100%; max-width: 280px; display: block; margin: 0 auto 16px; }
+.smp-station { font-size: 16px; font-weight: 700; color: #67E8F9; }
+.smp-title { font-size: 40px; font-weight: 800; color: #fff; margin: 4px 0 8px; line-height: 1.2; }
+.smp-prog { display: inline-block; padding: 5px 14px; border-radius: 999px; background: rgba(34,211,238,.14); color: #A5F3FC; font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+.smp-sub { font-size: 17px; line-height: 1.75; color: #C3CEE2; margin: 0; }
+.smp-main { font-size: 16px; line-height: 1.7; }
+.smp-note { font-size: 17px; line-height: 1.7; padding: 16px 20px; border-radius: 14px; margin-bottom: 18px; }
+.smp-list { gap: 12px; }
+.smp-item { gap: 16px; padding: 20px 22px; border-radius: 14px; }
+.smp-item:hover { border-color: rgba(129,140,248,.5); }
+.smp-item input { width: 24px; height: 24px; margin-top: 3px; }
+.smp-item-title { display: block; font-size: 19px; }
+.smp-item-meta { display: block; font-size: 15.5px; color: #A5B4CC; margin-top: 4px; }
+.smp-empty { font-size: 17px; padding: 22px; }
+.smp-actions { gap: 12px; margin: 24px 0 28px; }
+.smp-btn { font-size: 17px; padding: 13px 26px; }
+.smp-tools-title { font-size: 22px; margin: 32px 0 14px; }
+.sm-panel .dash-tools .kpi-grid { gap: 14px; }
+.sm-panel .dash-tools .card, .sm-panel .dash-tools .kpi-card { padding: 20px 22px; }
+@media (max-width: 960px) {
+  .smp-bar { gap: 10px; padding: 10px 14px; }
+  .smp-tabs { margin-left: 0; min-width: 0; }
+  .smp-page { grid-template-columns: 1fr; gap: 20px; }
+  .smp-hero { position: static; display: flex; gap: 16px; align-items: center; }
+  .smp-hero img { width: 110px; margin: 0; flex-shrink: 0; }
+  .smp-title { font-size: 28px; }
+  .smp-sub { font-size: 16px; }
+  .smp-item { padding: 16px; }
+  .smp-item-title { font-size: 17px; }
+}
+.sm-panel .dash-tools { zoom: 1.22; }
+.sm-panel .cost-basis { font-size: 16.5px; line-height: 1.8; }
+.sm-panel .cost-basis summary { font-size: 17px; }
+@media (max-width: 960px) { .sm-panel .dash-tools { zoom: 1.05; } }

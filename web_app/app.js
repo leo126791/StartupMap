@@ -2646,6 +2646,7 @@ const SM_RULES = [
 const SM_CATEGORY_STAGE = { '成本試算': 1, '法規合規': 3, '財稅登記': 5, '品牌行銷': 5 };
 
 let smOpenStage = null;
+if (/^#stage-\d$/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);   // 重新整理時從地圖開始
 let smPrevDone = null;
 let smBubbleTimer = null;
 
@@ -2738,7 +2739,7 @@ function renderStarMap() {
 
 function openStagePanel(n, isRefresh) {
   const panel = document.getElementById('smPanel');
-  if (!isRefresh && smOpenStage === n && !panel.hidden) { closeStagePanel(); return; }
+  const scrollY = isRefresh ? panel.scrollTop : 0;
   const stages = smComputeStages();
   const s = stages[n - 1];
   smOpenStage = n;
@@ -2770,23 +2771,46 @@ function openStagePanel(n, isRefresh) {
   const keepTools = document.getElementById('dashTools');
   if (keepTools) document.getElementById('dashLegacy').appendChild(keepTools);
 
+  const progText = n === 1 && !s.numbersReady ? '先補 3 個數字' : s.done ? '已過關' : s.total ? `完成 ${s.completed} / ${s.total}` : '尚無待辦';
+  const tabs = stages.map(x => `
+      <button type="button" class="smp-tab ${x.n === n ? 'on' : ''}" ${x.n === n ? 'aria-current="page"' : ''} onclick="openStagePanel(${x.n})">${x.done ? '✓ ' : ''}${x.n}. ${x.name}</button>`).join('');
   panel.innerHTML = `
-    <div class="smp-head">
-      <div class="smp-title" id="smPanelTitle">第 ${n} 關・${s.name}<span style="font-weight:600;color:#7C8BA8;font-size:12.5px;margin-left:8px;">${s.station}</span></div>
-      <button type="button" class="smp-close" onclick="closeStagePanel()" aria-label="關閉">×</button>
+    <div class="smp-bar">
+      <button type="button" class="smp-back" onclick="closeStagePanel()">← 回地圖</button>
+      <div class="smp-tabs">${tabs}</div>
     </div>
-    <div class="smp-sub">${esc(s.desc)}</div>
-    ${body}
-    ${n === 1 ? costBasisHtml() : ''}
-    <div class="smp-actions">${actions.join('')}</div>
-    ${n === 1 ? '<div class="smp-tools-title">你的數字與定價模擬</div><div id="smToolsSlot"></div>' : ''}`;
+    <div class="smp-page">
+      <aside class="smp-hero">
+        <img src="static/assets/stations/station-${n}.webp" alt="" />
+        <div>
+          <div class="smp-station">第 ${n} 關・${s.station}</div>
+          <h2 class="smp-title" id="smPanelTitle">${s.name}</h2>
+          <div class="smp-prog">${progText}</div>
+          <div class="smp-sub">${esc(s.desc)}</div>
+        </div>
+      </aside>
+      <main class="smp-main">
+        ${body}
+        <div class="smp-actions">${actions.join('')}</div>
+        ${n === 1 ? costBasisHtml() : ''}
+        ${n === 1 ? '<div class="smp-tools-title">你的數字與定價模擬</div><div id="smToolsSlot"></div>' : ''}
+      </main>
+    </div>`;
 
   // 第 1 關：把原本的數字卡片和模擬器搬進來
   if (n === 1 && keepTools) document.getElementById('smToolsSlot').appendChild(keepTools);
 
-  panel.classList.toggle('wide', n === 1);
+  const wasHidden = panel.hidden;
   panel.hidden = false;
-  smPlacePanel(s);
+  document.body.classList.add('stage-open');
+  panel.scrollTop = scrollY;
+  if (!isRefresh) {
+    // 讓瀏覽器的「上一頁」可以回到地圖；在關卡之間切換不會越疊越多頁
+    const st = { stage: n };
+    if (wasHidden && !(history.state && history.state.stage)) history.pushState(st, '', `#stage-${n}`);
+    else history.replaceState(st, '', `#stage-${n}`);
+    panel.querySelector('.smp-back').focus({ preventScroll: true });
+  }
 
   if (!isRefresh) {
     const seen = JSON.parse(sessionStorage.getItem('smSeenStages') || '[]');
@@ -2797,29 +2821,25 @@ function openStagePanel(n, isRefresh) {
   }
 }
 
-function smPlacePanel(s) {
-  const panel = document.getElementById('smPanel');
-  if (window.matchMedia('(max-width: 960px)').matches) { panel.style.left = ''; panel.style.top = ''; return; }
-  const stage = document.getElementById('smStage');
-  const W = stage.clientWidth, H = stage.clientHeight;
-  const pw = panel.offsetWidth, ph = panel.offsetHeight;
-  const sx = W * s.x / 100, sy = H * s.y / 100;
-  const gap = document.querySelectorAll('.sm-station .sm-st-img')[s.n - 1].offsetWidth / 2 + 24;
-  let left = s.x <= 50 ? sx + gap : sx - gap - pw;
-  left = Math.max(0, Math.min(W - pw, left));
-  let top = Math.max(0, Math.min(H - ph - 20, sy - ph / 2));
-  panel.style.left = `${left}px`;
-  panel.style.top = `${top}px`;
-}
-
-function closeStagePanel() {
+function closeStagePanel(fromBack) {
   const panel = document.getElementById('smPanel');
   const tools = document.getElementById('dashTools');
   if (tools) document.getElementById('dashLegacy').appendChild(tools);
+  const opened = smOpenStage;
   panel.hidden = true;
+  document.body.classList.remove('stage-open');
   smOpenStage = null;
   document.querySelectorAll('.sm-station').forEach(el => el.classList.remove('is-open'));
+  if (!fromBack && history.state && history.state.stage) history.back();
+  const btn = opened && document.querySelectorAll('.sm-station')[opened - 1];
+  if (btn) btn.focus({ preventScroll: true });
 }
+
+window.addEventListener('popstate', e => {
+  const n = e.state && e.state.stage;
+  if (n && currentUser) openStagePanel(n, true);
+  else if (smOpenStage) closeStagePanel(true);
+});
 
 async function smToggleTodo(id, checked) {
   const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/complete`, {
@@ -2960,7 +2980,4 @@ document.addEventListener('mouseout', e => {
   if (b && !b.contains(e.relatedTarget)) { clearTimeout(smBubbleTimer); smBubbleTimer = setTimeout(mascotQuiet, 3000); }
 });
 
-window.addEventListener('resize', () => {
-  if (smOpenStage) smPlacePanel(smComputeStages()[smOpenStage - 1]);
-});
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && smOpenStage) closeStagePanel(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && smOpenStage && !document.querySelector('.modal-overlay.open, .modal-overlay.active, .modal-overlay.show')) closeStagePanel(); });

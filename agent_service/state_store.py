@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 # 這次連線是哪個瀏覽器（main.py 的 session_middleware 依 cookie 填入）：{"token", "device", "changed"}
 current_session: ContextVar[Optional[Dict[str, Any]]] = ContextVar("current_session", default=None)
 MAX_SESSIONS = 500
+DEMO_ACCOUNTS = {"newbie@demo.tw", "owner@demo.tw"}
 
 
 class NotLoggedIn(Exception):
@@ -340,6 +341,27 @@ class StateStore:
         self.save()
         return self._public_user(user)
 
+    def _scoped_demo_key(self, base_email: str) -> str:
+        """讓多個瀏覽器同時登入 newbie@demo.tw / owner@demo.tw 時，各自擁有獨立的沙盒資料，互不覆蓋。"""
+        if base_email not in DEMO_ACCOUNTS:
+            return base_email
+        device = (current_session.get() or {}).get("device")
+        if not device:
+            return base_email
+        local, domain = base_email.split("@", 1)
+        return f"{local}+{_hash(device)[:10]}@{domain}"
+
+    def _prune_demo_copies(self) -> None:
+        users = self.state.get("users", {})
+        if len(users) <= MAX_SESSIONS:
+            return
+        active_emails = set(self.state.get("sessions", {}).values())
+        for k in list(users.keys()):
+            if len(users) <= MAX_SESSIONS:
+                break
+            if k not in DEMO_ACCOUNTS and k not in active_emails and ("+" in k and k.endswith("@demo.tw")):
+                users.pop(k, None)
+
     def login_user(self, email: str, password: str) -> Dict[str, Any]:
         email_key = email.strip().lower()
         user = self.state["users"].get(email_key)
@@ -347,15 +369,26 @@ class StateStore:
             raise ValueError("這個帳號是用 Google 登入的，請按「使用 Google 帳號繼續」。")
         if not user or user.get("password") != password:
             raise ValueError("電子信箱或密碼不正確。若忘記密碼，請點選下方「重設密碼」。")
-        self._bind_session(email_key)
+        target_key = self._scoped_demo_key(email_key)
+        if target_key != email_key:
+            if target_key not in self.state["users"]:
+                fresh = self._default_state()["users"][email_key]
+                fresh["email"] = target_key
+                self.state["users"][target_key] = fresh
+            user = self.state["users"][target_key]
+            self._prune_demo_copies()
+        self._bind_session(target_key)
         self.save()
         return self._public_user(user)
 
     def reset_demo_newbie(self) -> Dict[str, Any]:
-        """讓新創業者快速體驗按鈕每次都能完整體驗首次健檢流程"""
+        """讓每個瀏覽器點擊新用戶快速體驗時，只重置該瀏覽器自己的沙盒帳號，不影響其他人"""
+        target_key = self._scoped_demo_key("newbie@demo.tw")
         default_newbie = self._default_state()["users"]["newbie@demo.tw"]
-        self.state["users"]["newbie@demo.tw"] = default_newbie
-        self._bind_session("newbie@demo.tw")
+        default_newbie["email"] = target_key
+        self.state["users"][target_key] = default_newbie
+        self._prune_demo_copies()
+        self._bind_session(target_key)
         self.save()
         return self._public_user(default_newbie)
 

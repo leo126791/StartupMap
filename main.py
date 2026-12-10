@@ -77,7 +77,8 @@ async def session_middleware(request: Request, call_next):
         if actual and actual != expected:
             return JSONResponse({"detail": "這個瀏覽器已經換成別的帳號了"}, status_code=409, headers={"X-SC-Switched": "1"})
     response = await call_next(request)
-    opts = {"path": "/", "httponly": True, "samesite": "lax", "max_age": 30 * 86400}
+    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    opts = {"path": "/", "httponly": True, "samesite": "lax", "secure": is_https, "max_age": 30 * 86400}
     if session["changed"]:
         if session["token"]:
             response.set_cookie(_COOKIE, session["token"], **opts)
@@ -259,7 +260,8 @@ async def get_status() -> Dict[str, Any]:
 
 
 @app.post("/api/v1/config")
-async def update_config(req: EngineConfigRequest) -> Dict[str, Any]:
+async def update_config(req: EngineConfigRequest, request: Request) -> Dict[str, Any]:
+    _local_only(request)
     engine = llm_client.set_runtime_config(
         provider=req.provider,
         gemini_api_key=req.gemini_api_key,
@@ -272,7 +274,7 @@ async def update_config(req: EngineConfigRequest) -> Dict[str, Any]:
 # --- 知識庫自動更新 ---
 
 def _local_only(request: Request) -> None:
-    if not request.client or request.client.host not in ("127.0.0.1", "::1"):
+    if request.headers.get("x-forwarded-for") or not request.client or request.client.host not in ("127.0.0.1", "::1"):
         raise HTTPException(status_code=403, detail="只有開伺服器的這台電腦可以操作")
 
 

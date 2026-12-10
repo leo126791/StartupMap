@@ -1,0 +1,22 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  publish = "web_app"
+
+# 將本機 FastAPI 的 /static/* 靜態路徑對應到 web_app 根目錄
+[[redirects]]
+  from = "/static/*"
+  to = "/:splat"
+  status = 200
+
+# 將所有前端 /api/* 請求反向代理至 Render FastAPI 後端（若 Render 網址不同請更新此處）
+[[redirects]]
+  from = "/api/*"
+  to = "https://startupmap-api.onrender.com/api/:splat"
+  status = 200
+  force = true
+
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-store, no-cache, must-revalidate"

@@ -714,7 +714,7 @@ class StateStore:
     @staticmethod
     def is_hard_deadline(item: Dict[str, Any]) -> bool:
         text = f"{item.get('title', '')} {item.get('note', '')}"
-        return item.get("category") in ("法規合規", "財稅登記") or bool(re.search(r"罰|追補|追討|取締|勒令", text))
+        return item.get("category") in ("法規合規", "財稅登記") or bool(re.search(r"罰|追補|追討|取締|勒令|過了就不能申請", text))
 
     def reschedule_todo(self, todo_id: str, new_due_date: str) -> Dict[str, Any]:
         try:

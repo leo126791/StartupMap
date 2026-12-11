@@ -2139,6 +2139,389 @@ async function snoozeTodo3Days(todoId) {
   showToast('已延後 3 天');
 }
 
+// ==================== 創業貸款與補助（safari 分支新增）====================
+// 依教授建議：明確行動之後，給「能拿到錢的資源」，並讓使用者能評估：適用條件、額度、門檻、通過率。
+// 資料是 2026/12/12 從官方法規與公開報導整理；每張卡片都附出處，申請前請以主管機關最新公告為準。
+const FUND_CHECKED = '2026/12/12';
+const FUND_PROGRAMS = [
+  {
+    id: 'tpe-grant', kind: 'grant', name: '臺北市產業發展創業補助', agency: '臺北市政府產業發展局', scope: '臺北市',
+    amount: '每案最高 100 萬元；計畫總經費未滿 200 萬元時，最多補助總經費的 50%',
+    perk: '是補助，不用還。核准後先撥 50%，結案審查通過後再撥剩下的',
+    needRegistered: true, age: null, course: '', yearsMax: null, grantDeadline: true,
+    extra: ['這個創業計畫沒拿過其他政府單位的補助', '計畫期程 8 個月到 1 年 6 個月', '要出席簡報審查；申請日起 1 年內最多申請 2 次'],
+    steps: [
+      { t: '在臺北市完成公司或商業登記。從登記的隔天起算，1 年內要提出申請。', src: 0 },
+      { t: '準備文件：申請書、創業補助計畫書及電子檔、登記證明、最近一期員工勞保證明。可以線上申請，就不用送紙本。', src: 0 },
+      { t: '計畫開始執行的日期，不能早於申請日的 3 個月前。', src: 0 },
+      { t: '產業局 30 天內提出初審意見（文件不齊從補正完成起算），再送審議委員會；要出席簡報審查。', src: 0 },
+      { t: '核准後 30 天內請領第一期款（補助款的 50%）；結案時要附會計師查核報告，審查通過後撥第二期。', src: 0 },
+    ],
+    rate: { t: '官方沒有公布申請件數，算不出通過率' },
+    peer: '近 5 年餐飲業得獎 5 件，詳見下方「同業搶補助的情況」。',
+    phone: '',
+    sources: [{ label: '臺北市產業發展創業補助申請須知', url: 'https://laws.gov.taipei/law/LawSearch/LawExport/FL077635?type=0' },
+      { label: '臺北市產業發展獎勵補助計畫官網', url: 'https://www.industry-incentive.taipei' }],
+  },
+  {
+    id: 'moea-youth', name: '青年創業貸款', agency: '經濟部中小及新創企業署', scope: '全國',
+    amount: '依用途不同，最高可到 1,200 萬元（買設備、裝修等資本性支出）',
+    perk: '利率是郵局 2 年期定存機動利率加 0.575%；150 萬元以下可以用申請表申請，不必寫計畫書',
+    needRegistered: true, age: [18, 45], course: '3 年內上過政府認可的創業課程 20 小時（或 2 學分）', yearsMax: 8,
+    extra: ['負責人等自然人出資要占實收資本 20% 以上', '審核通常 7 天到 1 個月；常見沒過的原因：信用不好、計畫書不完整'],
+    steps: [
+      { t: '先完成公司或商業登記。籌備階段還不能申請。', src: 1 },
+      { t: '上完政府認可的創業課程 20 小時（或 2 學分），保留證明。', src: 0 },
+      { t: '向承貸銀行提出申請；150 萬元以下可以用申請表申請，不必寫計畫書。', src: 0 },
+      { t: '等銀行審核，通常 7 天到 1 個月。常見沒過的原因：信用不好、計畫書不完整、繳稅紀錄不足。', src: 1 },
+    ],
+    phone: '0800-589-168',
+    peer: '官方只公布工業、農業、服務業的總數，看不出有幾家餐飲店借過。',
+    sources: [
+      { label: '新創圓夢網：青年創業貸款', url: 'https://startup.sme.gov.tw/home/modules/funding/detail/?sId=15' },
+      { label: '新創圓夢網：籌備中能不能申請', url: 'https://startup.sme.gov.tw/home/modules/infopack/detail/?sId=105' },
+    ],
+  },
+  {
+    id: 'mol-phoenix', name: '微型創業鳳凰貸款', agency: '勞動部勞動力發展署', scope: '全國',
+    amount: '最高 200 萬元，最長 7 年',
+    perk: '前 2 年利息由勞動部補貼；免保證人、免擔保品',
+    needRegistered: true, who: 'phoenix', course: '3 年內上過創業研習課程（約 18 小時），並接受創業諮詢輔導', yearsMax: 5,
+    extra: ['員工（不含負責人）未滿 5 人', '適合：女性（成年至 65 歲）、45 到 65 歲的男性、或設籍離島的人'],
+    steps: [
+      { t: '完成公司、商業或稅籍登記（未超過 5 年）。', src: 1 },
+      { t: '上完創業研習課程，並接受創業諮詢輔導。', src: 1 },
+      { t: '準備文件：創業計畫及貸款申請書、切結書、身分證影本、稅籍登記證明、課程證明、3 個月內的聯徵信用報告。', src: 1 },
+      { t: '送件給勞動部審查；通過後，3 個月內到申請時選定的銀行辦理貸款。', src: 1 },
+    ],
+    phone: '0800-092-957',
+    sources: [{ label: '微型創業鳳凰網', url: 'https://beboss.wda.gov.tw/' },
+      { label: '股感知識庫：鳳凰貸款申辦文件與流程（整理自官網）', url: 'https://www.stockfeel.com.tw/創業-貸款-微型創業鳳凰/' }],
+  },
+  {
+    id: 'tpe-youth', name: '臺北市青年創業融資貸款', agency: '臺北市政府青年局', scope: '臺北市',
+    amount: '一般最高 200 萬元；成立未滿 1 年另有創業準備金最高 100 萬元',
+    perk: '貸款期間的利息由臺北市政府全額補貼',
+    needRegistered: true, age: [18, 45], course: '3 年內上過政府辦的創業或經營管理課程 20 小時', yearsMax: 5,
+    extra: ['代表人要設籍臺北市 1 年以上', '公司或商號要登記在臺北市'],
+    steps: [
+      { t: '完成公司、商業或有限合夥登記（登記在臺北市、未滿 5 年）。', src: 0 },
+      { t: '3 年內上過政府辦的創業或經營管理課程 20 小時。', src: 0 },
+      { t: '向臺北市政府青年局送件；文件不齊會被通知限期補正。', src: 0 },
+      { t: '申請 120 萬元以下可以不用開審查小組會議，由青年局依銀行意見審查；核定後 3 個月內要到銀行辦理。', src: 0 },
+    ],
+    phone: '',
+    rate: { t: '累計到 115 年 7 月：申請 3,258 件、核准 2,720 件，約 83%（所有行業合計，不是單一年度）', src: 1 },
+    peer: '官方只公布總件數，看不出有幾家餐飲店借過。',
+    sources: [{ label: '臺北市青年創業融資貸款實施要點（115/1/1 起）', url: 'https://laws.gov.taipei/law/LawSearch/LawExport/FL058658?type=0' },
+      { label: '政府資料開放平臺：臺北市青年創業融資貸款', url: 'https://data.gov.tw/dataset/121537' }],
+  },
+  {
+    id: 'ntpc-youth', name: '新北市創新創業信用保證融資貸款', agency: '新北市政府青年局', scope: '新北市',
+    amount: '最高 200 萬元',
+    perk: '依 114 年報導，前 5 年利息全額補貼（申請前請向青年局確認最新規定）',
+    needRegistered: true, age: null, course: '', yearsMax: null,
+    extra: ['詳細資格以新北市青年局公告為準'],
+    phone: '',
+    sources: [{ label: '新聞：新北青創貸款 5 年利息全額補貼（114/1）', url: 'https://today.line.me/tw/v3/article/oqQ9VQq' }],
+  },
+  {
+    id: 'hsc-youth', name: '新竹市「竹挺利」青創貸款利息補貼', agency: '新竹市政府青年發展中心', scope: '新竹市',
+    amount: '貸款最高 200 萬元的利息補貼（搭配經濟部青年創業貸款）',
+    perk: '最高 2.5% 的利息由市府補貼，最長 2 年',
+    needRegistered: true, age: [18, 45], course: '', yearsMax: null,
+    extra: ['要設籍新竹市，並先申請到經濟部青年創業貸款'],
+    phone: '',
+    sources: [{ label: '工商時報：竹挺利 2026 年續辦', url: 'https://www.ctee.com.tw/news/20260115701615-430301' }],
+  },
+];
+
+function fundLoad() {
+  try { return JSON.parse(localStorage.getItem('fundCheck') || '{}'); } catch (e) { return {}; }
+}
+function fundSave(v) {
+  try { localStorage.setItem('fundCheck', JSON.stringify(v)); } catch (e) { /* 存不了就算了 */ }
+}
+
+function fundDefaultRegistered() {
+  const st = String((currentUser && currentUser.profile && currentUser.profile.stage) || '');
+  if (/營運|已開|開業|已經開/.test(st)) return 'yes';
+  if (/想法|籌備|還沒|準備/.test(st)) return 'no';
+  return '';
+}
+
+// 臺北市創業補助：「新投資創立登記之次日起一年內」提出申請
+function fundGrantDeadline(regDate) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(regDate || '');
+  if (!m) return null;
+  const d = new Date(+m[1] + 1, +m[2] - 1, +m[3]);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return { date: d, label: `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`, days: Math.round((d - today) / 86400000) };
+}
+
+function fundYearsSince(regDate) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(regDate || '');
+  if (!m) return null;
+  return (Date.now() - new Date(+m[1], +m[2] - 1, +m[3])) / (365.25 * 86400000);
+}
+
+// 回傳每個條件：ok / no / ask（還不知道）
+function fundEvaluate(p, me) {
+  const city = String((currentUser && currentUser.profile && currentUser.profile.city) || '').replace('台', '臺');
+  const age = Number(me.age) || 0;
+  const rows = [];
+  if (p.scope !== '全國') rows.push({ s: city ? (city === p.scope ? 'ok' : 'no') : 'ask', t: `要在${p.scope}創業` });
+  if (p.age) rows.push({ s: age ? (age >= p.age[0] && age <= p.age[1] ? 'ok' : 'no') : 'ask', t: `負責人 ${p.age[0]}～${p.age[1]} 歲` });
+  if (p.who === 'phoenix') {
+    let s = 'ask';
+    if (age && me.gender) s = (me.gender === 'f' && age >= 18 && age <= 65) || (age >= 45 && age <= 65) ? 'ok' : 'no';
+    else if (age >= 45 && age <= 65) s = 'ok';
+    rows.push({ s, t: '女性（成年至 65 歲）或 45～65 歲（離島居民另有規定）' });
+  }
+  if (p.needRegistered) {
+    let s = me.registered === 'yes' ? 'ok' : me.registered === 'no' ? 'wait' : 'ask';
+    const yrs = me.registered === 'yes' ? fundYearsSince(me.regDate) : null;
+    if (p.yearsMax && yrs != null && yrs >= p.yearsMax) s = 'no';
+    rows.push({ s, t: '要先完成公司或商業登記' + (p.yearsMax ? `，而且成立未滿 ${p.yearsMax} 年` : '') });
+  }
+  if (p.grantDeadline) {
+    const dl = me.registered === 'yes' ? fundGrantDeadline(me.regDate) : null;
+    if (me.registered === 'no') rows.push({ s: 'wait', t: '登記的隔天起 1 年內要申請，登記完別拖' });
+    else if (!dl) rows.push({ s: 'ask', t: '登記的隔天起 1 年內要申請（填上登記日期，幫你算期限）' });
+    else if (dl.days < 0) rows.push({ s: 'no', t: `已經超過申請期限（${dl.label}）` });
+    else rows.push({ s: dl.days <= 60 ? 'hot' : 'ok', t: `申請期限 ${dl.label}，還剩 ${dl.days} 天` });
+  }
+  if (p.course) rows.push({ s: 'todo', t: p.course });
+  return rows;
+}
+
+function fundStatus(rows) {
+  if (rows.some(r => r.s === 'no')) return { cls: 'no', tag: '目前不符合' };
+  if (rows.some(r => r.s === 'ask')) return { cls: 'ask', tag: '填完上面就知道' };
+  if (rows.some(r => r.s === 'wait')) return { cls: 'wait', tag: '登記完就能申請' };
+  return { cls: 'ok', tag: '可能符合' };
+}
+
+function renderFundBox() {
+  const box = document.getElementById('fundBox');
+  if (!box) return;
+  const me = Object.assign({ registered: fundDefaultRegistered() }, fundLoad());
+  const city = String((currentUser && currentUser.profile && currentUser.profile.city) || '').replace('台', '臺');
+  const list = FUND_PROGRAMS.filter(p => p.scope === '全國' || !city || p.scope === city);
+  const others = FUND_PROGRAMS.filter(p => !list.includes(p)).map(p => p.scope);
+  const icon = { ok: '✓', no: '✕', ask: '？', wait: '…', todo: '□', hot: '!' };
+  const cards = list.map(p => {
+    const rows = fundEvaluate(p, me);
+    const st = fundStatus(rows);
+    const links = p.sources.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)} ↗</a>`).join('　');
+    return `
+      <div class="fd-card st-${st.cls}">
+        <div class="fd-top"><span class="fd-tag">${st.tag}</span>${p.kind === 'grant' ? '<span class="fd-kind">補助・不用還</span>' : '<span class="fd-kind loan">貸款・要還</span>'}<span class="fd-scope">${esc(p.scope)}</span></div>
+        <div class="fd-name">${esc(p.name)}</div>
+        <div class="fd-agency">${esc(p.agency)}${p.phone ? `・諮詢專線 ${esc(p.phone)}` : ''}</div>
+        <div class="fd-amount"><b>額度</b>${esc(p.amount)}</div>
+        <div class="fd-perk"><b>優惠</b>${esc(p.perk)}</div>
+        <ul class="fd-rows">${rows.map(r => `<li class="r-${r.s}"><span>${icon[r.s]}</span>${esc(r.t)}</li>`).join('')}
+          ${p.extra.map(t => `<li class="r-info"><span>・</span>${esc(t)}</li>`).join('')}</ul>
+        <div class="fd-rate"><b>通過率</b>${p.rate ? `${esc(p.rate.t)}${p.rate.src != null ? ` <a class="fd-cite" href="${esc(p.sources[p.rate.src].url)}" target="_blank" rel="noopener">［出處］</a>` : ''}` : '官方未公布'}</div>
+        ${p.peer ? `<div class="fd-rate"><b>同業</b>${esc(p.peer)}</div>` : ''}
+        <div class="fd-actions">
+          <button type="button" class="smp-btn" onclick="fundAddTodo('${esc(p.id)}')">加到待辦：準備申請</button>
+          <button type="button" class="smp-btn" onclick="fundToggleSteps('${esc(p.id)}')">${fundOpen.has(p.id) ? '收起申請步驟' : '怎麼申請'}</button>
+        </div>
+        ${fundOpen.has(p.id) ? fundStepsHtml(p) : ''}
+        <div class="fd-src">出處：${links}</div>
+      </div>`;
+  }).join('');
+  box.innerHTML = `
+    <div class="fd-intro">回答幾個問題，我幫你看哪些補助和貸款可能符合。答案只存在這台電腦的瀏覽器。</div>
+    <div class="fd-form">
+      <label>負責人年齡<input type="number" min="15" max="99" value="${esc(me.age || '')}" onchange="fundSet('age', this.value)" placeholder="例如 28" /></label>
+      <label>性別<select onchange="fundSet('gender', this.value)">
+        <option value="" ${!me.gender ? 'selected' : ''}>不想說</option>
+        <option value="f" ${me.gender === 'f' ? 'selected' : ''}>女性</option>
+        <option value="m" ${me.gender === 'm' ? 'selected' : ''}>男性</option></select></label>
+      <label>已經完成公司或商業登記了嗎？<select onchange="fundSet('registered', this.value)">
+        <option value="" ${!me.registered ? 'selected' : ''}>不確定</option>
+        <option value="yes" ${me.registered === 'yes' ? 'selected' : ''}>已經登記</option>
+        <option value="no" ${me.registered === 'no' ? 'selected' : ''}>還沒</option></select></label>
+      ${me.registered === 'yes' ? `<label>登記日期（核准設立那天）<input type="date" value="${esc(me.regDate || '')}" onchange="fundSet('regDate', this.value)" /></label>` : ''}
+    </div>
+    ${me.registered === 'no' ? '<div class="fd-warn">這些補助和貸款都要<b>先完成公司或商業登記</b>才能申請，籌備中還不行。可以先把創業課程上完、把計畫書寫好，登記後就能馬上送件。臺北市創業補助要在<b>登記後 1 年內</b>申請，登記完別拖。</div>' : ''}
+    ${fundCourseHtml(list)}
+    <div class="fd-grid">${cards}</div>
+    <div class="fd-loan-note">貸款主要看你自己的信用和還款能力，不是跟同業搶名額，所以前面有多少同業借過，不太影響你借不借得到。<b>要跟同業搶的是「補助」</b>（有預算、要評審），請看下面。</div>
+    ${fundPeerHtml(city)}
+    <div class="fd-foot">資料整理日期：${FUND_CHECKED}。額度和資格常常調整，申請前請以主管機關最新公告為準。${others.length ? `其他縣市（${esc(others.join('、'))}）也有自己的方案，可以問總顧問。` : ''}不確定自己適合哪一個，可以打<b>新創圓夢網免費諮詢 0800-589-168</b>。</div>`;
+}
+
+// 共同的第一步：多數創業貸款都要求先上過創業課程，籌備中、還不能申請的人現在就能做
+function fundCourseHtml(list) {
+  const need = list.filter(p => p.course);
+  if (!need.length) return '';
+  const names = need.map(p => `<li><b>${esc(p.name)}</b>：${esc(p.course)}</li>`).join('');
+  return `
+    <div class="fd-course">
+      <div class="fd-course-title">不管申請哪一個貸款，都可以先上創業課程</div>
+      <div class="fd-course-sub">下面的貸款都要求上過課，還在籌備、還不能申請的人，現在就能先做這件事：</div>
+      <ul>${names}</ul>
+      <div class="fd-course-sub">各方案要求的時數和認可的單位不完全一樣，報名前請先確認這堂課有沒有被你要申請的方案認可。課程可以在
+        <a href="https://startup.sme.gov.tw/" target="_blank" rel="noopener">新創圓夢網 ↗</a>、
+        <a href="https://beboss.wda.gov.tw/" target="_blank" rel="noopener">微型創業鳳凰網 ↗</a>找。</div>
+      <div class="fd-actions"><button type="button" class="smp-btn" onclick="fundAddCourseTodo()">加到待辦：先上創業課程</button></div>
+    </div>`;
+}
+
+async function fundAddCourseTodo() {
+  const title = '上創業課程：確認要申請的貸款認可哪些課程，報名並保留上課證明';
+  if (((currentUser && currentUser.todos) || []).some(t => t.title === title)) { showToast('這件已經在待辦清單裡了'); return; }
+  const res = await fetch('api/v1/todos', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, category: '總顧問建議', agency: '經濟部中小及新創企業署／勞動部勞動力發展署', due_days: 30,
+      source_url: 'https://startup.sme.gov.tw/', source_label: '新創圓夢網',
+      note: '青年創業貸款、微型創業鳳凰貸款、臺北市青年創業融資貸款都要求申請前上過創業課程，各方案時數和認可單位不同。' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data.user) { currentUser = data.user; refreshWorkspaceUI(); showToast('已加到待辦清單，期限先抓 30 天，可以再調整'); }
+  else showToast('沒有加成功，請再試一次');
+}
+
+let fundTimer = null;
+function fundSet(key, val) {
+  const me = fundLoad();
+  me[key] = val;
+  fundSave(me);
+  clearTimeout(fundTimer);
+  fundTimer = setTimeout(renderFundBox, 0);  // 年齡在輸入完、離開欄位時才更新，打字時游標不會跑掉
+}
+
+async function fundAddTodo(id) {
+  const p = FUND_PROGRAMS.find(x => x.id === id);
+  if (!p) return;
+  let title = `準備申請「${p.name}」：確認資格、上完創業課程、備齊文件`;
+  let dueDays = 30;
+  let note = `${p.amount}。${p.perk}。申請前請以主管機關最新公告為準。`;
+  if (p.grantDeadline) {
+    const dl = fundLoad().registered === 'yes' ? fundGrantDeadline(fundLoad().regDate) : null;
+    if (dl && dl.days < 0) { showToast(`已經超過申請期限（${dl.label}），沒辦法申請了`); return; }
+    title = `送出「${p.name}」申請：寫好計畫書、備齊文件`;
+    if (dl) { title += `（期限 ${dl.label}）`; dueDays = Math.max(0, dl.days - 14); }  // 提早 2 週，留時間補文件
+    note = `申請須知規定：登記的隔天起 1 年內要提出申請，過了就不能申請。${dl ? '待辦期限抓在截止日前 2 週。' : '填上登記日期，可以算出確切期限。'}${p.amount}。`;
+  }
+  if (((currentUser && currentUser.todos) || []).some(t => t.title === title)) { showToast('這件已經在待辦清單裡了'); return; }
+  const res = await fetch('api/v1/todos', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, category: '總顧問建議', agency: p.agency, due_days: dueDays,
+      source_url: p.sources[0].url, source_label: p.sources[0].label, note }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data.user) { currentUser = data.user; refreshWorkspaceUI(); showToast(p.grantDeadline ? '已加到待辦清單，這件有申請期限，不能往後延' : '已加到待辦清單，期限先抓 30 天，可以再調整'); }
+  else showToast('沒有加成功，請再試一次');
+}
+
+// 申請步驟：只顯示從官方要點或出處整理的固定內容，不交給 AI 回答，避免講錯數字或流程
+const fundOpen = new Set();
+
+function fundToggleSteps(id) {
+  if (fundOpen.has(id)) fundOpen.delete(id); else fundOpen.add(id);
+  renderFundBox();
+}
+
+function fundStepsHtml(p) {
+  if (!p.steps || !p.steps.length) {
+    const src = p.sources[0];
+    return `<div class="fd-steps"><div class="fd-steps-title">申請步驟</div>
+      <div class="fd-none">我們還沒有這個方案完整、可靠的申請流程資料，所以不提供步驟，以免講錯。請直接看
+      <a href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.label)} ↗</a>，或打新創圓夢網免費諮詢 0800-589-168。</div></div>`;
+  }
+  return `<div class="fd-steps"><div class="fd-steps-title">申請步驟</div><ol>${p.steps.map(st => {
+    const src = p.sources[st.src] || p.sources[0];
+    return `<li>${esc(st.t)} <a class="fd-cite" href="${esc(src.url)}" target="_blank" rel="noopener" title="${esc(src.label)}">［出處］</a></li>`;
+  }).join('')}</ol><div class="fd-none">以上整理自出處，實際流程以主辦單位最新公告為準。</div></div>`;
+}
+
+// ==================== 同業搶補助（safari 分支新增）====================
+// 教授建議：看看同產業的人是不是已經很多人拿到補助了。
+// 資料：臺北市產業發展局「臺北市產業發展獎勵補助計畫獲獎勵補助廠商基本資料」（政府資料開放平臺 121519），
+// 2026/12/12 下載，只取「領域＝創業補助」且「產業類別-大類＝住宿及餐飲業」的得獎案；名單只有得獎的，沒有申請沒過的。
+// 這裡不做任何推測：只列官方名單上的數字和計畫名稱，不判斷哪一家跟使用者是同一類。
+const PEER_FETCHED = '2026/12/12';
+// 每年：[創業補助得獎總件數, 其中住宿及餐飲業件數]
+const PEER_BY_YEAR = { 104: [50, 2], 105: [78, 3], 106: [87, 2], 107: [100, 5], 108: [106, 6], 109: [94, 2],
+  110: [67, 1], 111: [56, 2], 112: [40, 0], 113: [50, 2], 114: [38, 0] };
+const PEER_FOOD = [
+  [114, null], [113, '健康餐聚企業社', '樂齡健康餐盒品牌建置與適老化服務創業計畫', '北投區', 1000000],
+  [113, '二拾五小時國際有限公司', '「Creaminal」餐飲品牌企劃暨通路服務創業計畫', '大同區', 1000000],
+  [111, '九日風股份有限公司', '可可產業創新體驗及在地商圈創生— Bean to Bar精品巧克力品牌概念店及巧克力多元教育體驗創業計畫', '大安區', 800000],
+  [111, '一口覓食股份有限公司', '循環餐盒環保外送｜打造永續健康新日常創業計畫', '大安區', 800000],
+  [110, '腹飛雲廚股份有限公司', 'foodfab－雲端廚房餐飲品牌代工服務創業計畫', '大安區', 1000000],
+  [109, '微迷野林角有限公司', '微迷野林生態咖啡館與多樣性生物共享空間創業計畫', '大安區', 750000],
+  [109, '愛米菜餐飲股份有限公司', '愛米菜新蔬食實驗所創業計畫', '信義區', 1000000],
+  [108, '巴柏雅斯國際有限公司', 'BABOARMS－珍珠手作自動化茶飲服務創業計畫', '信義區', 700000],
+  [108, '人生好難有限公司', '陪伴憂鬱者回到社會之咖啡餐酒書屋創業計畫', '中正區', 900000],
+  [108, '李記甜品國際有限公司', '李記甜品CLEAN LABEL潔淨標章食安工程創業計畫', '內湖區', 800000],
+  [108, '純淨餐飲有限公司', '純淨食代低溫烹調健康飲食推廣創業計畫', '松山區', 1000000],
+  [108, '千綾餐飲管理顧問有限公司', '無礙就業小額創業－「千千的虎掌燒」創業計畫', '中山區', 993000],
+  [108, '一日三餐健康飲食股份有限公司', '酮版生酮飲食創業計畫', '信義區', 1000000],
+  [107, '熙堂有限公司', '熙堂-新飲品理念文化推廣創業計畫', '南港區', 550000],
+  [107, '合食餐飲顧問股份有限公司', '不要對我尖叫，日常茶間，文化品牌創業計畫', '中山區', 800000],
+  [107, '晨星樂廚股份有限公司', 'CookInn文化體驗廚房服務創業計畫', '大安區', 1000000],
+  [107, '好苑股份有限公司', '天母社區營造導向生活美學知識服務創業計畫', '士林區', 850000],
+  [107, '伊凡股份有限公司', 'Loheat樂活健康飲食創業計畫', '中山區', 650000],
+  [106, '皮嘎和龐達有限公司', '皮嘎和龐達故事咖啡館創業計畫', '大同區', 800000],
+  [106, '優雪食尚樂活股份有限公司', '優雪食尚樂活Uchef- Meal Kit to Lifestyle創業計畫', '大安區', 900000],
+  [105, '森禾邑食品有限公司', '龐大麵包市場新商機—無麩質全穀窯烤麵包創業計畫', '大安區', 500000],
+  [105, '蕾可有限公司', '德滿芬專門店滿分創業計畫', '中山區', 800000],
+  [105, '?升有限公司', 'Fun Caf?親子餐廳創業計畫', '中正區', 800000],  // 「?」是官方 CSV 原本就無法顯示的字，照原樣保留
+  [104, '三白簞食實業社', '三白簞食之日本傳統美食推廣創業計畫', '松山區', 400000],
+  [104, '樂樂易素工作坊', '台灣農產品與特色義式蔬食料理推廣創業計畫', '中山區', 500000],
+].filter(r => r[1]);
+const PEER_SOURCES = [
+  { label: '政府資料開放平臺：臺北市產業發展獎勵補助計畫獲獎勵補助廠商基本資料', url: 'https://data.gov.tw/dataset/121519' },
+  { label: '臺北市產業發展創業補助申請須知', url: 'https://laws.gov.taipei/law/LawSearch/LawExport/FL077635?type=0' },
+  { label: '臺北市產業發展獎勵補助計畫官網', url: 'https://www.industry-incentive.taipei' },
+];
+let peerShowAll = false;
+
+function peerToggle() { peerShowAll = !peerShowAll; renderFundBox(); }
+
+function fundPeerHtml(city) {
+  const recent = [110, 111, 112, 113, 114];
+  const tot = recent.reduce((a, y) => a + PEER_BY_YEAR[y][0], 0);
+  const food = recent.reduce((a, y) => a + PEER_BY_YEAR[y][1], 0);
+  const max = Math.max(...Object.values(PEER_BY_YEAR).map(v => v[0]));
+  const bars = Object.keys(PEER_BY_YEAR).map(y => {
+    const [all, f] = PEER_BY_YEAR[y];
+    return `<div class="pr-bar" title="${y} 年：創業補助 ${all} 件，餐飲 ${f} 件">
+      <div class="pr-col"><i style="height:${Math.round(all / max * 100)}%"></i><b style="height:${Math.round(f / max * 100)}%"></b></div>
+      <span class="pr-n">${f}/${all}</span><span class="pr-y">${y}</span></div>`;
+  }).join('');
+  const rows = PEER_FOOD.filter(r => peerShowAll || r[0] >= 110);
+  const list = rows.map(r => `<li><span class="pr-yr">${r[0]} 年</span><span class="pr-plan">${esc(r[2])}</span>
+    <span class="pr-meta">${esc(r[1])}・${esc(r[3])}・核定 ${(r[4] / 10000).toLocaleString()} 萬元</span></li>`).join('');
+  const older = PEER_FOOD.length - PEER_FOOD.filter(r => r[0] >= 110).length;
+  const links = PEER_SOURCES.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)} ↗</a>`).join('　');
+  const notTpe = city && city !== '臺北市';
+  return `
+    <div class="pr-box">
+      <div class="pr-title">同業搶補助的情況：臺北市創業補助（最高 100 萬元）</div>
+      ${notTpe ? `<div class="fd-warn">你的縣市（${esc(city)}）我們沒有找到公開的得獎名單。臺北市的名單可以當參考，但臺北市的補助只限登記在臺北市的店。</div>` : ''}
+      <div class="pr-sum">近 5 年（110～114 年）臺北市創業補助共 <b>${tot}</b> 件，其中產業類別是「住宿及餐飲業」的只有 <b>${food}</b> 件。</div>
+      <div class="pr-chart">${bars}</div>
+      <div class="pr-legend"><span><i></i>全部得獎</span><span><b></b>住宿及餐飲業</span>（數字＝餐飲／全部）</div>
+      <div class="pr-read"><b>怎麼看</b>
+        <ul>
+          <li>餐飲同業拿到的件數很少，所以跟同業搶的不多；但也表示得獎的大多不是一般餐飲店。</li>
+          <li>這份名單<b>只有得獎的</b>，沒有「申請了但沒過」的件數，所以算不出餐飲業的通過率。</li>
+          <li>下面是餐飲業得獎的計畫名稱，可以看看別人怎麼寫，想想你的店有什麼不一樣。</li>
+        </ul></div>
+      <ul class="pr-list">${list}</ul>
+      ${older ? `<button type="button" class="smp-btn" onclick="peerToggle()">${peerShowAll ? '只看近 5 年' : `看更早的（104～109 年，${older} 件）`}</button>` : ''}
+      <div class="pr-cond">申請條件（摘自申請須知）：要在臺北市完成公司或商業登記、新創立登記的隔天起 1 年內申請，而且這個計畫沒拿過其他政府補助。</div>
+      <div class="fd-src">資料下載日期：${PEER_FETCHED}，名單最新到 114 年；產業類別由臺北市產業發展局分類，「住宿及餐飲業」也包含旅館；名稱裡的「?」是官方資料原本就無法顯示的字。出處：${links}</div>
+    </div>`;
+}
+
 // ==================== 競爭雷達（safari 分支新增）====================
 // 在「找地點」這一關輸入路名，用營業登記資料算出同類店有幾家、跟同區比算多還是少，
 // 並依競爭程度建議：換地點（同區熱鬧但同類少的街）、做出差異、換客群。
@@ -3102,7 +3485,7 @@ function renderStarMap() {
 // 排序：逾期的硬期限 → 期限越近越前面（同一天到期，罰則重的先）→ 沒有期限的放最後
 function nextActionIsHard(t) {
   const text = `${t.title || ''} ${t.note || ''}`;
-  return ['法規合規', '財稅登記'].includes(t.category) || /罰|追補|追討|取締|勒令/.test(text);
+  return ['法規合規', '財稅登記'].includes(t.category) || /罰|追補|追討|取締|勒令|過了就不能申請/.test(text);
 }
 
 function nextActionSeverity(t) {
@@ -3193,6 +3576,8 @@ function renderNextAction() {
       <b>別忘了</b>${esc(heavy.title)}${typeof heavy.days_left === 'number' ? `（剩 ${heavy.days_left} 天）` : ''}
     </button>` : '';
 
+  const grantLine = fundGrantReminderHtml();
+
   box.classList.toggle('is-late', overdue && hard);
   box.classList.toggle('is-stuck', overdue && !hard);
   box.innerHTML = `
@@ -3204,9 +3589,20 @@ function renderNextAction() {
     <div class="sn-title">${esc(t.title)}</div>
     ${notes.join('')}
     <div class="sn-actions">${btns.join('')}</div>
-    ${heavyLine}`;
+    ${heavyLine}${grantLine}`;
   box.hidden = false;
   layoutNextAction();
+}
+
+// 有填登記日期、還沒加進待辦時，提醒臺北市創業補助的申請期限（只在 120 天內提醒）
+function fundGrantReminderHtml() {
+  const me = fundLoad();
+  const city = String((currentUser && currentUser.profile && currentUser.profile.city) || '').replace('台', '臺');
+  if (me.registered !== 'yes' || (city && city !== '臺北市')) return '';
+  const dl = fundGrantDeadline(me.regDate);
+  if (!dl || dl.days < 0 || dl.days > 120) return '';
+  if (((currentUser && currentUser.todos) || []).some(t => !t.completed && /臺北市產業發展創業補助/.test(t.title || ''))) return '';
+  return `<button type="button" class="sn-next2" onclick="openStagePanel(1)"><b>別忘了</b>臺北市創業補助要在 ${dl.label} 前申請（剩 ${dl.days} 天，過了就不能申請）</button>`;
 }
 
 const NEXT_ACTION_ASKS = {
@@ -3328,12 +3724,14 @@ function openStagePanel(n, isRefresh) {
         ${n === 1 ? costBasisHtml() : ''}
         ${n === 1 ? '<div class="smp-tools-title">你的數字與定價模擬</div><div id="smToolsSlot"></div>' : ''}
         ${n === 2 ? '<div class="smp-tools-title">競爭雷達：這條街有多少同類店？</div><div id="compRadar"></div>' : ''}
+        ${n === 1 ? '<div class="smp-tools-title">錢從哪裡來：可以申請的創業補助和貸款</div><div id="fundBox"></div>' : ''}
       </main>
     </div>`;
 
   // 第 1 關：把原本的數字卡片和模擬器搬進來
   if (n === 1 && keepTools) document.getElementById('smToolsSlot').appendChild(keepTools);
   if (n === 2) renderCompRadar(); // 第 2 關：競爭雷達（safari 分支新增）
+  if (n === 1) renderFundBox(); // 第 1 關：創業貸款與補助（safari 分支新增）
 
   const wasHidden = panel.hidden;
   panel.hidden = false;

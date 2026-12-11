@@ -2294,3 +2294,81 @@ body.stage-open { overflow: hidden; }
 .cr-roads { margin-top: 8px; }
 .cr-more { font-size: 13px; color: #94A3B8; margin-left: 4px; }
 .cr-caution { font-size: 13px; color: #FDE68A; margin-top: 8px; line-height: 1.6; }
+
+/* =====================================================================
+   創業貸款與補助（safari 分支新增）
+   ===================================================================== */
+.fd-intro { font-size: 14px; color: #CBD5E1; }
+.fd-form { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.fd-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #A5B4CC; }
+.fd-form input, .fd-form select { min-width: 140px; padding: 8px 10px; border-radius: 9px; font: inherit; font-size: 14px;
+  color: #E2E8F0; background: rgba(13,19,48,.6); border: 1px solid rgba(129,140,248,.45); }
+.fd-warn { margin-top: 12px; padding: 9px 12px; border-radius: 10px; font-size: 14px; line-height: 1.6;
+  color: #FDE68A; background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.3); }
+.fd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+.fd-card { padding: 14px 16px; border-radius: 14px; background: rgba(13,19,48,.6); border: 1px solid rgba(129,140,248,.35); }
+.fd-top { display: flex; align-items: center; gap: 8px; }
+.fd-tag { font-size: 12px; font-weight: 800; padding: 2px 9px; border-radius: 999px; color: #0F172A; background: #A5B4FC; }
+.fd-scope { font-size: 12px; color: #94A3B8; margin-left: auto; }
+.st-ok { border-color: rgba(52,211,153,.55); } .st-ok .fd-tag { background: #6EE7B7; }
+.st-wait { border-color: rgba(250,204,21,.5); } .st-wait .fd-tag { background: #FDE047; }
+.st-no { opacity: .72; } .st-no .fd-tag { background: #CBD5E1; }
+.fd-name { font-size: 17px; font-weight: 800; color: #fff; margin-top: 8px; }
+.fd-agency { font-size: 12.5px; color: #94A3B8; margin-top: 2px; }
+.fd-amount, .fd-perk, .fd-rate { font-size: 13.5px; line-height: 1.6; color: #E2E8F0; margin-top: 8px; }
+.fd-amount b, .fd-perk b, .fd-rate b { display: inline-block; min-width: 44px; margin-right: 6px; color: #67E8F9; font-weight: 800; }
+.fd-rows { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; line-height: 1.55; }
+.fd-rows li { display: flex; gap: 6px; margin-top: 4px; color: #CBD5E1; }
+.fd-rows li span { flex-shrink: 0; width: 16px; font-weight: 800; text-align: center; }
+.fd-rows .r-ok span { color: #6EE7B7; } .fd-rows .r-no span { color: #FB7185; } .fd-rows .r-no { color: #FECDD3; }
+.fd-rows .r-ask span, .fd-rows .r-wait span { color: #FDE047; } .fd-rows .r-todo span { color: #A5B4FC; }
+.fd-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.fd-src { font-size: 12px; color: #94A3B8; margin-top: 10px; line-height: 1.6; }
+.fd-src a { color: #93C5FD; }
+.fd-foot { font-size: 12.5px; color: #94A3B8; margin-top: 14px; line-height: 1.7; }
+.fd-foot b { color: #CBD5E1; }
+.fd-steps { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(129,140,248,.08); border: 1px solid rgba(129,140,248,.25); }
+.fd-steps-title { font-size: 13px; font-weight: 800; color: #C7D2FE; }
+.fd-steps ol { margin: 6px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.65; color: #E2E8F0; }
+.fd-steps li + li { margin-top: 4px; }
+.fd-cite { font-size: 12px; color: #93C5FD; white-space: nowrap; }
+.fd-none { font-size: 12.5px; color: #94A3B8; margin-top: 6px; line-height: 1.6; }
+.fd-none a { color: #93C5FD; }
+
+/* ===== 同業搶補助（safari 分支新增）===== */
+.fd-loan-note { margin-top: 14px; padding: 9px 12px; border-radius: 10px; font-size: 13.5px; line-height: 1.65; color: #CBD5E1; background: rgba(103,232,249,.07); border: 1px solid rgba(103,232,249,.25); }
+.fd-loan-note b { color: #67E8F9; }
+.pr-box { margin-top: 14px; padding: 14px 16px; border-radius: 14px; background: rgba(13,19,48,.6); border: 1px solid rgba(251,191,36,.4); }
+.pr-title { font-size: 16px; font-weight: 800; color: #FDE68A; }
+.pr-sum { font-size: 14px; color: #E2E8F0; margin-top: 8px; line-height: 1.6; }
+.pr-sum b { color: #FDE68A; font-size: 16px; }
+.pr-chart { display: flex; gap: 6px; align-items: flex-end; margin-top: 12px; overflow-x: auto; }
+.pr-bar { display: flex; flex-direction: column; align-items: center; min-width: 38px; }
+.pr-col { position: relative; width: 22px; height: 80px; display: flex; align-items: flex-end; }
+.pr-col i { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(148,163,184,.35); border-radius: 4px 4px 0 0; }
+.pr-col b { position: absolute; bottom: 0; left: 0; right: 0; background: #FBBF24; border-radius: 4px 4px 0 0; }
+.pr-n { font-size: 11px; color: #CBD5E1; margin-top: 4px; }
+.pr-y { font-size: 11px; color: #94A3B8; }
+.pr-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: #94A3B8; margin-top: 6px; align-items: center; }
+.pr-legend i, .pr-legend b { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.pr-legend i { background: rgba(148,163,184,.35); } .pr-legend b { background: #FBBF24; }
+.pr-read { margin-top: 12px; font-size: 13.5px; color: #E2E8F0; }
+.pr-read > b { color: #67E8F9; }
+.pr-read ul { margin: 4px 0 0; padding-left: 20px; line-height: 1.65; }
+.pr-read ul b { color: #FDE68A; }
+.pr-list { list-style: none; margin: 10px 0; padding: 0; }
+.pr-list li { padding: 8px 0; border-top: 1px solid rgba(148,163,184,.18); display: grid; grid-template-columns: 56px 1fr; gap: 2px 8px; }
+.pr-yr { grid-row: span 2; font-size: 12.5px; color: #FDE68A; font-weight: 800; }
+.pr-plan { font-size: 13.5px; color: #F1F5F9; line-height: 1.5; }
+.pr-meta { font-size: 12px; color: #94A3B8; }
+.pr-cond { font-size: 13px; color: #CBD5E1; margin-top: 10px; line-height: 1.6; }
+.fd-kind { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px; color: #FDE68A; border: 1px solid rgba(251,191,36,.55); }
+.fd-kind.loan { color: #A5B4FC; border-color: rgba(129,140,248,.5); }
+.fd-rows .r-hot span, .fd-rows .r-hot { color: #FDBA74; font-weight: 700; }
+.fd-form input[type="date"] { color-scheme: dark; }
+.fd-course { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: rgba(52,211,153,.08); border: 1px solid rgba(52,211,153,.4); }
+.fd-course-title { font-size: 15px; font-weight: 800; color: #6EE7B7; }
+.fd-course-sub { font-size: 13px; color: #CBD5E1; margin-top: 6px; line-height: 1.6; }
+.fd-course-sub a { color: #93C5FD; }
+.fd-course ul { margin: 6px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.65; color: #E2E8F0; }
+.fd-course ul b { color: #fff; }

@@ -2722,6 +2722,8 @@ function renderStarMap() {
       <span class="sm-task-title">${esc(t.title)}</span>
     </button>`).join('') : '<div class="sm-tracker-empty">這週沒有快到期的任務 ✓</div>';
 
+  renderNextAction();
+
   // 過關偵測 → 吉祥物恭喜
   const doneNow = stages.filter(s => s.done).map(s => s.n);
   if (smPrevDone) {
@@ -2735,6 +2737,194 @@ function renderStarMap() {
 
   if (smOpenStage) openStagePanel(smOpenStage, true);
   smMaybeGreet(stages);
+}
+
+// ==================== 現在先做這件事（行動優先）====================
+// 待辦分兩種：
+//   硬期限＝法規、稅務、有罰則的事，不能延後，逾期要給補救方法
+//   軟期限＝自己排的準備工作，沒完成很正常，可以延後、拆小或標成不適用
+// 排序：逾期的硬期限 → 期限越近越前面（同一天到期，罰則重的先）→ 沒有期限的放最後
+function nextActionIsHard(t) {
+  const text = `${t.title || ''} ${t.note || ''}`;
+  return ['法規合規', '財稅登記'].includes(t.category) || /罰|追補|追討|取締|勒令/.test(text);
+}
+
+function nextActionSeverity(t) {
+  const text = `${t.title || ''} ${t.note || ''}`;
+  let severity = 1;
+  if (['法規合規', '財稅登記'].includes(t.category)) severity += 1;
+  if (/罰|處分|追補|追討|取締|勒令/.test(text)) severity += 2;
+  if (/罰[^，。]*\d+\s*萬|\d+\s*萬[^，。]*罰/.test(text)) severity += 1;
+  return severity;
+}
+
+function nextActionSortKey(t) {
+  const d = typeof t.days_left === 'number' ? t.days_left : 9999;
+  const tier = nextActionIsHard(t) && d < 0 ? 0 : 1;
+  return [tier, d, -nextActionSeverity(t)];
+}
+
+function pickNextAction() {
+  const pending = ((currentUser && currentUser.todos) || []).filter(t => !t.completed);
+  if (!pending.length) return null;
+  return pending.slice().sort((a, b) => {
+    const ka = nextActionSortKey(a), kb = nextActionSortKey(b);
+    for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
+    return 0;
+  })[0];
+}
+
+// 第一件不是重罰事項時，另外提醒一件「期限還遠、但罰則很重」的硬期限
+function pickHeavyReminder(first) {
+  const pending = ((currentUser && currentUser.todos) || []).filter(t => !t.completed && t.id !== first.id);
+  const heavy = pending.filter(t => nextActionIsHard(t) && nextActionSeverity(t) >= 4);
+  if (!heavy.length || (nextActionIsHard(first) && nextActionSeverity(first) >= 4)) return null;
+  return heavy.sort((a, b) => nextActionSeverity(b) - nextActionSeverity(a) || (a.days_left ?? 9999) - (b.days_left ?? 9999))[0];
+}
+
+function renderNextAction() {
+  const box = document.getElementById('smNext');
+  if (!box) return;
+  const t = pickNextAction();
+  if (!t) { box.hidden = true; box.innerHTML = ''; layoutNextAction(); return; }
+  const id = esc(t.id);
+  const d = t.days_left;
+  const hasDays = typeof d === 'number';
+  const overdue = hasDays && d < 0;
+  const hard = nextActionIsHard(t);
+  const due = !hasDays ? '' : d < 0 ? `已逾期 ${-d} 天` : d === 0 ? '今天到期' : `剩 ${d} 天`;
+  const hot = hasDays && d <= 3;
+  const restCount = ((currentUser.todos) || []).filter(x => !x.completed).length - 1;
+  const postponed = t.postponed_count || 0;
+
+  let badge = '現在先做這件事';
+  if (overdue && hard) badge = '已逾期・請優先處理';
+  else if (overdue) badge = '這件卡住了嗎？';
+
+  const notes = [];
+  if (t.note) notes.push(`<div class="sn-why"><b>${hard ? '為什麼要先做' : '為什麼要做'}：</b>${esc(t.note)}</div>`);
+  if (t.agency) notes.push(`<div class="sn-basis"><b>依據：</b>${esc(t.agency)}${t.source_url ? `・<a href="${esc(t.source_url)}" target="_blank" rel="noopener">${esc(t.source_label || '官方出處')} ↗</a>` : ''}</div>`);
+  if (overdue && hard && t.category === '法規合規') {
+    notes.push('<div class="sn-alert">還沒辦好之前，建議先不要開賣或營業。很多法規會先要求限期改正，現在補辦通常還來得及。</div>');
+  } else if (overdue && !hard) {
+    notes.push('<div class="sn-soft">沒做完很正常。可以延後幾天、拆成小步驟，或如果計畫變了，標成不適用。</div>');
+  }
+  if (!hard && postponed >= 2) {
+    notes.push(`<div class="sn-alert">這件已經延後 ${postponed} 次了，要不要拆小一點，或預約<a href="https://startup.sme.gov.tw/" target="_blank" rel="noopener">新創圓夢網免費真人顧問 ↗</a>幫你看看？</div>`);
+  }
+
+  const btns = [];
+  if (hard) {
+    if (t.source_url) btns.push(`<a class="sn-btn primary" href="${esc(t.source_url)}" target="_blank" rel="noopener">去辦理 ↗</a>`);
+    btns.push(overdue
+      ? `<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'late')">來不及怎麼辦</button>`
+      : `<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'how')">問總顧問怎麼辦</button>`);
+    btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionDone('${id}')">我已經辦好了</button>`);
+  } else if (overdue || postponed >= 2) {
+    btns.push(`<button type="button" class="sn-btn primary" onclick="nextActionPostpone('${id}')">延後 3 天</button>`);
+    btns.push(`<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'split')">拆小一點</button>`);
+    btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionNotApplicable('${id}')">這件不適用我</button>`);
+    btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionDone('${id}')">我已經做好了</button>`);
+  } else {
+    btns.push(`<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'how')">問總顧問怎麼做</button>`);
+    btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionDone('${id}')">我已經做好了</button>`);
+  }
+  if (restCount > 0) btns.push(`<span class="sn-rest">辦完這件，還有 ${restCount} 件待辦</span>`);
+
+  const heavy = pickHeavyReminder(t);
+  const heavyLine = heavy ? `
+    <button type="button" class="sn-next2" onclick="openStagePanel(smStageOf(currentUser.todos.find(x => x.id === '${esc(heavy.id)}')))">
+      <b>別忘了</b>${esc(heavy.title)}${typeof heavy.days_left === 'number' ? `（剩 ${heavy.days_left} 天）` : ''}
+    </button>` : '';
+
+  box.classList.toggle('is-late', overdue && hard);
+  box.classList.toggle('is-stuck', overdue && !hard);
+  box.innerHTML = `
+    <div class="sn-label">
+      <span class="sn-badge">${badge}</span>
+      ${due ? `<span class="sn-due ${hot ? 'hot' : ''}">${esc(due)}</span>` : ''}
+      <span class="sn-kind">${hard ? '法定期限・不能延後' : '自己排的進度・可以調整'}</span>
+    </div>
+    <div class="sn-title">${esc(t.title)}</div>
+    ${notes.join('')}
+    <div class="sn-actions">${btns.join('')}</div>
+    ${heavyLine}`;
+  box.hidden = false;
+  layoutNextAction();
+}
+
+const NEXT_ACTION_ASKS = {
+  how: t => `我要辦「${t.title}」，請一步一步告訴我怎麼做、要準備哪些資料、大概要花多少時間和錢`,
+  late: t => `「${t.title}」已經超過期限了，我還沒辦好。請告訴我現在補辦的步驟、會不會馬上被罰、有沒有限期改正的空間，以及還沒辦好之前能不能先開賣`,
+  split: t => `我一直沒辦法完成「${t.title}」。請幫我拆成 3～5 個每個半小時內做得完的小步驟，並告訴我第一步現在就可以做什麼`,
+};
+
+function nextActionAsk(id, kind) {
+  const t = ((currentUser && currentUser.todos) || []).find(x => x.id === id);
+  if (!t) return;
+  openAdvisorDrawer();
+  document.getElementById('chatInput').value = (NEXT_ACTION_ASKS[kind] || NEXT_ACTION_ASKS.how)(t);
+  handleChatSubmit();
+}
+
+async function nextActionDone(id) {
+  await smToggleTodo(id, true);
+  showToast('已標成完成，下一件最該做的事已經換上來了');
+}
+
+// 沿用待辦清單原本的「延後 3 天」API
+async function nextActionPostpone(id) {
+  const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/postpone`, { method: 'POST' });
+  const data = await res.json();
+  if (data.user) { currentUser = data.user; refreshWorkspaceUI(); }
+  showToast('已延後 3 天。卡住的話，也可以按「拆小一點」');
+}
+
+// 不需要改後端：用「完成」API 關掉這件，並註明是使用者標成不適用
+async function nextActionNotApplicable(id) {
+  const t = ((currentUser && currentUser.todos) || []).find(x => x.id === id);
+  if (!t || !confirm(`確定「${t.title}」不適用你嗎？之後想恢復，可以到待辦清單取消勾選。`)) return;
+  const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/complete`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ completed: true, proof_note: '使用者標成不適用' }),
+  });
+  const data = await res.json();
+  if (data.user) { currentUser = data.user; refreshWorkspaceUI(); }
+  showToast('已移出待辦，下一件已經換上來了');
+}
+
+// 電腦版：星圖舞台往下讓位，避免卡片擋住站點
+function layoutNextAction() {
+  const map = document.getElementById('starMap');
+  const box = document.getElementById('smNext');
+  if (!map) return;
+  if (!box || box.hidden || !window.matchMedia('(min-width: 961px)').matches) {
+    map.style.removeProperty('--sm-stage-top');
+    return;
+  }
+  const top = box.getBoundingClientRect().bottom - map.getBoundingClientRect().top + 8;
+  map.style.setProperty('--sm-stage-top', `${Math.max(60, Math.round(top))}px`);
+}
+window.addEventListener('resize', layoutNextAction);
+// 頁面切換、卡片高度改變時也重新計算
+if (window.ResizeObserver) {
+  const snObserver = new ResizeObserver(() => layoutNextAction());
+  document.addEventListener('DOMContentLoaded', () => {
+    ['starMap', 'smNext'].forEach(id => { const el = document.getElementById(id); if (el) snObserver.observe(el); });
+  });
+}
+
+function nextActionAsk(id) {
+  const t = ((currentUser && currentUser.todos) || []).find(x => x.id === id);
+  if (!t) return;
+  openAdvisorDrawer();
+  document.getElementById('chatInput').value = `我要辦「${t.title}」，請一步一步告訴我怎麼做、要準備哪些資料、大概要花多少時間和錢`;
+  handleChatSubmit();
+}
+
+async function nextActionDone(id) {
+  await smToggleTodo(id, true);
+  showToast('已標成完成，下一件最該做的事已經換上來了');
 }
 
 function openStagePanel(n, isRefresh) {

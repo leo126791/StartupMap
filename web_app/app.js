@@ -1961,7 +1961,7 @@ function renderTodoDetail() {
     </ol>
     ${more}
     <div class="td-foot">
-      <button type="button" onclick="snoozeTodo3Days('${id}')">延後 3 天</button>
+      <button type="button" onclick="openRescheduleModal('${id}')">調整日期</button>
       <button type="button" onclick="tdAsk('${id}')">問${esc(adv.title.replace('試算顧問', '顧問').replace('登記顧問', '顧問').replace('合規顧問', '顧問').replace('品牌行銷', '行銷'))}</button>
     </div>`;
 }
@@ -2133,6 +2133,104 @@ async function snoozeTodo3Days(todoId) {
   currentUser = data.user;
   refreshWorkspaceUI();
   showToast('已延後 3 天');
+}
+
+// ==================== 調整待辦日期（safari 分支新增）====================
+// 軟期限：可以提前或延後；硬期限（法規、稅務、有罰則）：只能提前，不能晚於原本的法定期限
+let rsTodoId = null;
+
+function rsFmt(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function rsParse(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str || '');
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
+function rsToday() { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+
+function rsCurrent() {
+  return ((currentUser && currentUser.todos) || []).find(t => t.id === rsTodoId);
+}
+
+function openRescheduleModal(id) {
+  rsTodoId = id;
+  const t = rsCurrent();
+  if (!t) return;
+  const hard = nextActionIsHard(t);
+  const today = rsFmt(rsToday());
+  const limit = hard ? (t.original_due_date || t.due_date) : '';
+  const input = document.getElementById('rsDate');
+  input.min = today;
+  input.max = limit || '';
+  input.value = t.due_date && t.due_date >= today ? t.due_date : today;
+  document.getElementById('rsTodo').textContent = t.title;
+  document.getElementById('rsKind').innerHTML = hard
+    ? `<span class="rs-tag hard">法定期限</span>只能提前，不能晚於 ${esc(limit)}。往後的按鈕會變灰色。`
+    : '<span class="rs-tag soft">自己排的進度</span>可以提前，也可以延後。';
+  document.querySelectorAll('#modalReschedule .rs-chip').forEach(b => {
+    b.disabled = hard && Number(b.dataset.shift) > 0;
+  });
+  document.getElementById('rsError').hidden = true;
+  rsPreview();
+  document.getElementById('modalReschedule').classList.add('open');
+}
+
+function rsShift(days) {
+  const input = document.getElementById('rsDate');
+  const base = rsParse(input.value) || rsToday();
+  base.setDate(base.getDate() + days);
+  let next = rsFmt(base);
+  if (input.min && next < input.min) next = input.min;
+  if (input.max && next > input.max) next = input.max;
+  input.value = next;
+  rsPreview();
+}
+
+function rsPreview() {
+  const t = rsCurrent();
+  const input = document.getElementById('rsDate');
+  const out = document.getElementById('rsPreview');
+  const err = document.getElementById('rsError');
+  const save = document.getElementById('rsSave');
+  const d = rsParse(input.value);
+  err.hidden = true;
+  if (!d) { out.textContent = '請選一個日期'; save.disabled = true; return; }
+  let msg = '';
+  if (input.min && input.value < input.min) msg = '不能選今天以前的日期。';
+  else if (input.max && input.value > input.max) msg = `這是法定期限，不能晚於 ${input.max}。`;
+  if (msg) { err.textContent = msg; err.hidden = false; save.disabled = true; out.textContent = ''; return; }
+  const days = Math.round((d - rsToday()) / 86400000);
+  const changed = !t || input.value !== t.due_date;
+  out.innerHTML = `新期限：<b>${esc(input.value)}</b>（${days === 0 ? '今天到期' : `剩 ${days} 天`}）${changed ? '' : '・跟原本一樣'}`;
+  save.disabled = !changed;
+}
+
+async function submitReschedule() {
+  const input = document.getElementById('rsDate');
+  const err = document.getElementById('rsError');
+  const save = document.getElementById('rsSave');
+  save.disabled = true;
+  try {
+    const res = await fetch(`api/v1/todos/${encodeURIComponent(rsTodoId)}/reschedule`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ due_date: input.value }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      err.textContent = (data && data.detail) || '日期沒有改成功，請再試一次。';
+      err.hidden = false;
+      save.disabled = false;
+      return;
+    }
+    currentUser = data.user;
+    refreshWorkspaceUI();
+    closeModal('modalReschedule');
+    showToast(`期限已改成 ${input.value}`);
+  } catch (e) {
+    err.textContent = '連不到網站後端，請確認跑網站的視窗還開著。';
+    err.hidden = false;
+    save.disabled = false;
+  }
 }
 
 // ==================== 新增自訂待辦 & AI 引擎設定 Modals ====================
@@ -2807,7 +2905,7 @@ function renderNextAction() {
   if (overdue && hard && t.category === '法規合規') {
     notes.push('<div class="sn-alert">還沒辦好之前，建議先不要開賣或營業。很多法規會先要求限期改正，現在補辦通常還來得及。</div>');
   } else if (overdue && !hard) {
-    notes.push('<div class="sn-soft">沒做完很正常。可以延後幾天、拆成小步驟，或如果計畫變了，標成不適用。</div>');
+    notes.push('<div class="sn-soft">沒做完很正常。可以調整日期、拆成小步驟，或如果計畫變了，標成不適用。</div>');
   }
   if (!hard && postponed >= 2) {
     notes.push(`<div class="sn-alert">這件已經延後 ${postponed} 次了，要不要拆小一點，或預約<a href="https://startup.sme.gov.tw/" target="_blank" rel="noopener">新創圓夢網免費真人顧問 ↗</a>幫你看看？</div>`);
@@ -2821,7 +2919,7 @@ function renderNextAction() {
       : `<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'how')">問總顧問怎麼辦</button>`);
     btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionDone('${id}')">我已經辦好了</button>`);
   } else if (overdue || postponed >= 2) {
-    btns.push(`<button type="button" class="sn-btn primary" onclick="nextActionPostpone('${id}')">延後 3 天</button>`);
+    btns.push(`<button type="button" class="sn-btn primary" onclick="openRescheduleModal('${id}')">調整日期</button>`);
     btns.push(`<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'split')">拆小一點</button>`);
     btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionNotApplicable('${id}')">這件不適用我</button>`);
     btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionDone('${id}')">我已經做好了</button>`);
@@ -2870,14 +2968,6 @@ function nextActionAsk(id, kind) {
 async function nextActionDone(id) {
   await smToggleTodo(id, true);
   showToast('已標成完成，下一件最該做的事已經換上來了');
-}
-
-// 沿用待辦清單原本的「延後 3 天」API
-async function nextActionPostpone(id) {
-  const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/postpone`, { method: 'POST' });
-  const data = await res.json();
-  if (data.user) { currentUser = data.user; refreshWorkspaceUI(); }
-  showToast('已延後 3 天。卡住的話，也可以按「拆小一點」');
 }
 
 // 不需要改後端：用「完成」API 關掉這件，並註明是使用者標成不適用

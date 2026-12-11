@@ -690,6 +690,31 @@
     </div>
   </div>
 
+  <!-- 調整待辦日期（safari 分支新增）：軟期限可前可後，法定期限只能提前 -->
+  <div id="modalReschedule" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
+    <div class="modal-panel">
+      <h2 id="rsTitle" style="margin:0 0 6px;font-size:19px;">調整日期</h2>
+      <p id="rsTodo" class="rs-todo"></p>
+      <div id="rsKind" class="rs-kind"></div>
+      <div class="rs-chips" role="group" aria-label="快速調整">
+        <button type="button" class="rs-chip" data-shift="-1" onclick="rsShift(-1)">提前 1 天</button>
+        <button type="button" class="rs-chip" data-shift="1" onclick="rsShift(1)">延後 1 天</button>
+        <button type="button" class="rs-chip" data-shift="3" onclick="rsShift(3)">延後 3 天</button>
+        <button type="button" class="rs-chip" data-shift="7" onclick="rsShift(7)">延後 1 週</button>
+      </div>
+      <div class="field" style="margin:14px 0 6px;">
+        <label for="rsDate">或直接選日期</label>
+        <input id="rsDate" type="date" oninput="rsPreview()" />
+      </div>
+      <p id="rsPreview" class="rs-preview"></p>
+      <p id="rsError" class="rs-error" hidden></p>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+        <button class="btn btn-secondary" onclick="closeModal('modalReschedule')">取消</button>
+        <button id="rsSave" class="btn btn-primary" onclick="submitReschedule()">確定</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: AI 推論引擎設定 (Gemini / AMD AUP GPU) ==================== -->
   <!-- 商品表：手動填或上傳 Excel，按確認才會存 -->
   <!-- 關卡整頁（點創業星圖的關卡進來） -->

@@ -2218,3 +2218,22 @@ body.stage-open { overflow: hidden; }
 @media (max-width: 960px) { .sm-next { max-width: none; } }
 /* 電腦版：舞台從卡片下方開始，不被擋住 */
 @media (min-width: 961px) { .sm-stage { top: var(--sm-stage-top, 60px); } }
+
+/* =====================================================================
+   調整待辦日期（safari 分支新增）
+   ===================================================================== */
+.rs-todo { margin: 0 0 10px; font-size: 14px; font-weight: 700; line-height: 1.5; }
+.rs-kind { font-size: 13px; color: var(--text-muted); line-height: 1.6; margin-bottom: 12px; }
+.rs-tag { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; }
+.rs-tag.hard { color: #fff; background: #E11D48; }
+.rs-tag.soft { color: #0F172A; background: #67E8F9; }
+.rs-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rs-chip { padding: 7px 12px; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  color: inherit; background: rgba(129,140,248,.14); border: 1px solid rgba(129,140,248,.45); }
+.rs-chip:hover:not(:disabled) { background: rgba(129,140,248,.3); }
+.rs-chip:disabled { opacity: .35; cursor: not-allowed; }
+.rs-preview { margin: 4px 0 0; font-size: 13.5px; }
+.rs-preview b { font-size: 15px; }
+.rs-error { margin: 6px 0 0; padding: 7px 10px; border-radius: 8px; font-size: 13px;
+  color: #FECDD3; background: rgba(244,63,94,.14); border: 1px solid rgba(244,63,94,.4); }
+.rs-error[hidden] { display: none; }

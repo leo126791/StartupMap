@@ -1201,6 +1201,7 @@ function renderAdvisorUI() {
     b.onclick = () => usePromptStarter(q);
     st.appendChild(b);
   });
+  renderTaskAskChips(st); // 從某件待辦點進來時，換成針對那件的建議問題（safari 分支新增）
   chatRenderTop();
   renderAdvisorRail();
 }
@@ -1995,8 +1996,9 @@ function tdAsk(id) {
   const g = tdGuide(td);
   if (!(td.step > 0)) tdSetStep(id, 1);
   switchWorkspacePage('advisor');
+  if (!g.ask) { openTaskAsk(id, g.adv); return; } // 一般待辦：先給建議問題讓使用者點（safari 分支新增）
   selectAdvisor(g.adv);
-  usePromptStarter(g.ask ? g.full : `「${g.full}」這件事我該怎麼做？要準備什麼、去哪裡辦？`);
+  usePromptStarter(g.full);
   handleChatSubmit();
 }
 
@@ -2135,6 +2137,65 @@ async function snoozeTodo3Days(todoId) {
   currentUser = data.user;
   refreshWorkspaceUI();
   showToast('已延後 3 天');
+}
+
+// ==================== 針對待辦的建議問題（safari 分支新增）====================
+// 從儀表板卡片或待辦清單點「問顧問」時，不直接送出固定問題，
+// 而是在輸入框上方列出幾個針對這件待辦的問題，點一下就送出；也可以自己打字。
+// 每問完一題，剩下還沒問過的選項會繼續出現，方便接著問。
+// 建議問題記在「這一串對話」上，切到別串就不會出現，切回來會再出現。
+
+function taskAskChips(t) {
+  const name = (typeof tdGuide === 'function' ? tdGuide(t).t : '') || t.title;
+  const hard = nextActionIsHard(t);
+  const overdue = typeof t.days_left === 'number' && t.days_left < 0;
+  const chips = [];
+  if (hard && overdue) chips.push(['來不及了怎麼辦？', `「${name}」已經過期了，我還沒辦好。現在要怎麼補救？會馬上被罰嗎？`]);
+  else if (hard) chips.push(['沒辦會怎樣？', `如果沒辦「${name}」會怎樣？會被罰多少？`]);
+  else chips.push(['第一步做什麼？', `「${name}」第一步今天就能做什麼？`]);
+  if (hard) {
+    chips.push(['要準備哪些文件？', `辦「${name}」要準備哪些文件和資料？`]);
+    chips.push(['去哪裡辦？能線上辦嗎？', `「${name}」要去哪裡辦？可以線上申請嗎？`]);
+  }
+  chips.push(['要花多少錢、多久？', `「${name}」大概要花多少錢、多久時間？`]);
+  chips.push(['拆成小步驟', `請把「${name}」拆成 3～5 個小步驟，每步半小時內做得完`]);
+  return { name, chips, used: [] };
+}
+
+// adv：指定由哪位顧問回答（待辦清單用）；不給就用總顧問的抽屜（儀表板卡片用）
+function openTaskAsk(id, adv) {
+  const t = ((currentUser && currentUser.todos) || []).find(x => x.id === id);
+  if (!t) return;
+  if (adv) {
+    chatNew();
+    selectAdvisor(adv);
+  } else {
+    openAdvisorDrawer();
+  }
+  chatCur.askCtx = taskAskChips(t);
+  renderAdvisorUI();
+  document.getElementById('chatInput').focus();
+}
+
+function renderTaskAskChips(st) {
+  const ctx = chatCur && chatCur.askCtx;
+  if (!ctx || chatCur.pending || chatCur.loading) return;
+  const left = ctx.chips.filter(([label]) => !ctx.used.includes(label));
+  if (!left.length) return;
+  const first = !ctx.used.length && chatIsEmpty();
+  st.innerHTML = `<div class="ask-head">${first ? `關於「${esc(ctx.name)}」，你可能想問：` : `關於「${esc(ctx.name)}」，還可以接著問：`}
+    <button type="button" class="ask-hide" onclick="hideTaskAsk()">不用了</button></div>`;
+  left.forEach(([label, q]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'starter-chip'; b.textContent = label; b.title = q;
+    b.onclick = () => { ctx.used.push(label); usePromptStarter(q); handleChatSubmit(); };
+    st.appendChild(b);
+  });
+}
+
+function hideTaskAsk() {
+  if (chatCur) chatCur.askCtx = null;
+  renderAdvisorUI();
 }
 
 // ==================== 調整待辦日期（safari 分支新增）====================
@@ -2992,7 +3053,7 @@ function renderNextAction() {
     if (t.source_url) btns.push(`<a class="sn-btn primary" href="${esc(t.source_url)}" target="_blank" rel="noopener">去辦理 ↗</a>`);
     btns.push(overdue
       ? `<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'late')">來不及怎麼辦</button>`
-      : `<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'how')">問總顧問怎麼辦</button>`);
+      : `<button type="button" class="sn-btn" onclick="openTaskAsk('${id}')">問總顧問怎麼辦</button>`);
     btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionDone('${id}')">我已經辦好了</button>`);
   } else if (overdue || postponed >= 2) {
     btns.push(`<button type="button" class="sn-btn primary" onclick="openRescheduleModal('${id}')">調整日期</button>`);
@@ -3000,7 +3061,7 @@ function renderNextAction() {
     btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionNotApplicable('${id}')">這件不適用我</button>`);
     btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionDone('${id}')">我已經做好了</button>`);
   } else {
-    btns.push(`<button type="button" class="sn-btn" onclick="nextActionAsk('${id}', 'how')">問總顧問怎麼做</button>`);
+    btns.push(`<button type="button" class="sn-btn" onclick="openTaskAsk('${id}')">問總顧問怎麼做</button>`);
     btns.push(`<button type="button" class="sn-btn ghost" onclick="nextActionDone('${id}')">我已經做好了</button>`);
   }
   if (restCount > 0) btns.push(`<span class="sn-rest">辦完這件，還有 ${restCount} 件待辦</span>`);

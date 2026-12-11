@@ -2354,7 +2354,7 @@ function renderFundBox() {
         <option value="no" ${me.registered === 'no' ? 'selected' : ''}>還沒</option></select></label>
       ${me.registered === 'yes' ? `<label>登記日期（核准設立那天）<input type="date" value="${esc(me.regDate || '')}" onchange="fundSet('regDate', this.value)" /></label>` : ''}
     </div>
-    ${me.registered === 'no' ? '<div class="fd-warn">這些補助和貸款都要<b>先完成公司或商業登記</b>才能申請，籌備中還不行。可以先把創業課程上完、把計畫書寫好，登記後就能馬上送件。臺北市創業補助要在<b>登記後 1 年內</b>申請，登記完別拖。</div>' : ''}
+    ${me.registered === 'no' ? `<div class="fd-warn">這些補助和貸款都要<b>先完成公司或商業登記</b>才能申請，籌備中還不行。可以先把創業課程上完、把計畫書寫好，登記後就能馬上送件。${list.some(p => p.grantDeadline) ? '臺北市創業補助要在<b>登記後 1 年內</b>申請，登記完別拖。' : ''}</div>` : ''}
     ${fundCourseHtml(list)}
     <div class="fd-grid">${cards}</div>
     <div class="fd-loan-note">貸款主要看你自己的信用和還款能力，不是跟同業搶名額，所以前面有多少同業借過，不太影響你借不借得到。<b>要跟同業搶的是「補助」</b>（有預算、要評審），請看下面。</div>
@@ -2584,7 +2584,7 @@ function renderCompRadar() {
         <input id="crRoad" value="${esc(road)}" placeholder="輸入路名或地標，例如：師大路、政治大學" aria-label="路名或地標" />
         <button type="submit" class="smp-btn primary" ${compBusy ? 'disabled' : ''}>${compBusy ? '查詢中…' : '查競爭'}</button>
       </form>
-      <div class="cr-hint">${compBusy ? '查詢中…輸入地標的話，要找出附近的路，大約需要 10 秒，請稍等。' : '用政府營業登記資料，算這條街（或地標附近 500 公尺內的路）有幾家跟你同類的店，再跟同一區其他街比較。'}</div>
+      <div class="cr-hint">${compBusy ? '查詢中…輸入地標的話，要找出附近的路，大約需要 10～20 秒，請稍等。' : '用政府營業登記資料，算這條街（或地標附近 500 公尺內的路）有幾家跟你同類的店，再跟同一區其他街比較。'}</div>
       <div id="crResult">${compLast ? compResultHtml(compLast) : ''}</div>
     </div>`;
 }
@@ -2609,7 +2609,11 @@ async function compSubmit(e) {
 }
 
 function compResultHtml(r) {
-  if (!r.ok) return `<div class="cr-msg">${esc(r.message || '查不到這條街。')}</div>`;
+  if (!r.ok) {
+    const picks = r.reason === 'pick_district' && r.options ? `<div class="cr-roads">${r.options.map(o =>
+      `<button type="button" class="cr-alt" onclick="compTry('${esc(o.district + r.road)}')">${esc(o.district)}（餐飲 ${o.all} 家）</button>`).join('')}</div>` : '';
+    return `<div class="cr-msg">${esc(r.message || '查不到這條街。')}</div>${picks}`;
+  }
   const L = COMP_LEVEL[r.level] || COMP_LEVEL.unknown;
   const isPlace = r.mode === 'place';
   const where = isPlace ? `${r.place}附近 ${r.radius} 公尺` : `${r.city}${r.districts.length === 1 ? r.districts[0] : ''}${r.road}`;
@@ -2625,7 +2629,7 @@ function compResultHtml(r) {
   const tips = [];
   if (['high', 'busy'].includes(r.level) && r.alternatives.length) {
     tips.push(`<b>換個地點看看</b>：同一區裡餐飲店不少、但同類比較少的街：` +
-      r.alternatives.map(a => `<button type="button" class="cr-alt" onclick="compTry('${esc(a.road)}')">${esc(a.road)}（${a.all} 家餐飲、同類 ${a.same} 家）</button>`).join(''));
+      r.alternatives.map(a => `<button type="button" class="cr-alt" onclick="compTry('${esc(a.district + a.road)}')">${esc(a.road)}（${a.all} 家餐飲、同類 ${a.same} 家）</button>`).join(''));
   }
   if (['high', 'busy', 'mid'].includes(r.level)) {
     if (r.brand_tips.length) tips.push(`<b>做出跟別人不一樣的地方</b>：${r.brand_tips.map(esc).join('；')}`);

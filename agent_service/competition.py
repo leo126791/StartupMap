@@ -49,6 +49,12 @@ def analyze(road: str, district: str = "", profile: Optional[Dict[str, Any]] = N
     if not ds:
         return {"ok": False, "reason": "ambiguous", "road": name, "cities": others[:6],
                 "message": f"「{name}」在好幾個縣市都有，請在前面加上縣市或區，例如「{(others or [''])[0]}{name}」。"}
+    if len(ds) > 1:
+        # 同一個路名在好幾區都有（例如新北市有 5 條「中山路一段」），可能是完全不同的路，
+        # 加在一起會讓數字變得很大、而且不準，所以請使用者選一區
+        options = sorted(({"district": d, "all": v[-1]} for d, v in ds.items()), key=lambda o: -o["all"])
+        return {"ok": False, "reason": "pick_district", "city": city, "road": name, "options": options,
+                "message": f"{city}有 {len(ds)} 個區都有「{name}」，可能是不同的路，加在一起會不準。請選你要查的那一區："}
 
     types = type_answer.types_of("", profile)
     t = types[0] if types else None

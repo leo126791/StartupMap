@@ -2374,3 +2374,8 @@ body.stage-open { overflow: hidden; }
 .fd-course ul b { color: #fff; }
 .fd-flash { box-shadow: 0 0 0 3px #FBBF24, 0 0 24px rgba(251,191,36,.45); transition: box-shadow .3s; }
 .fd-focus { color: #FDE68A; }
+/* 手機版：同業長條圖不要把整個面板撐寬，卡片和表單跟著縮 */
+.pr-chart { width: 0; min-width: 100%; }
+.fd-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.fd-form label { flex: 1 1 140px; }
+.fd-form input, .fd-form select { min-width: 0; width: 100%; box-sizing: border-box; }

@@ -2254,3 +2254,43 @@ body.stage-open { overflow: hidden; }
 .ask-hide { margin-left: auto; border: 0; background: none; padding: 0 2px; font: inherit; font-size: 12px; color: var(--text-muted); cursor: pointer; text-decoration: underline; }
 .ask-hide:hover { color: inherit; }
 #advStarters:has(.ask-head) { flex-wrap: wrap; overflow-x: visible; }
+
+/* =====================================================================
+   競爭雷達（safari 分支新增）
+   ===================================================================== */
+.cr-box { margin-top: 6px; }
+.cr-form { display: flex; gap: 10px; }
+.cr-form input { flex: 1; min-width: 0; padding: 10px 14px; border-radius: 10px; font: inherit; font-size: 15px;
+  color: #E2E8F0; background: rgba(13,19,48,.6); border: 1px solid rgba(129,140,248,.45); }
+.cr-form input:focus { outline: none; border-color: #818CF8; }
+.cr-hint { font-size: 13px; color: #94A3B8; margin-top: 6px; }
+.cr-msg { margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 14px; color: #FDE68A;
+  background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.3); }
+.cr-card { margin-top: 14px; padding: 16px 18px; border-radius: 14px; background: rgba(13,19,48,.6); border: 1px solid rgba(129,140,248,.35); }
+.cr-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cr-tag { font-size: 13px; font-weight: 800; padding: 3px 10px; border-radius: 999px; color: #0F172A; background: #A5B4FC; }
+.cr-where { font-size: 14px; color: #CBD5E1; font-weight: 700; }
+.cr-big { font-size: 18px; font-weight: 800; color: #fff; margin-top: 10px; line-height: 1.5; }
+.cr-big b { font-size: 22px; color: #67E8F9; }
+.cr-say, .cr-lines { font-size: 14px; color: #CBD5E1; margin-top: 6px; line-height: 1.7; }
+.cr-lines b { color: #fff; }
+.cr-risk { font-size: 13.5px; margin-top: 10px; padding: 8px 12px; border-radius: 10px; color: #FECDD3;
+  background: rgba(244,63,94,.1); border: 1px solid rgba(244,63,94,.3); line-height: 1.6; }
+.cr-tips { margin: 12px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.75; color: #E2E8F0; }
+.cr-tips li + li { margin-top: 6px; }
+.cr-tips b { color: #F9A8D4; }
+.cr-tips a { color: #93C5FD; }
+.cr-alt { display: inline-block; margin: 4px 6px 0 0; padding: 3px 10px; border-radius: 999px; font: inherit; font-size: 13px;
+  cursor: pointer; color: #E0E7FF; background: rgba(129,140,248,.16); border: 1px solid rgba(129,140,248,.45); }
+.cr-alt:hover { background: rgba(129,140,248,.32); }
+.cr-actions { margin-top: 14px; }
+.cr-foot { font-size: 12px; color: #94A3B8; margin-top: 10px; line-height: 1.6; }
+.cr-card.lv-high { border-color: rgba(244,63,94,.55); } .cr-card.lv-high .cr-tag { background: #FB7185; }
+.cr-card.lv-busy { border-color: rgba(251,146,60,.55); } .cr-card.lv-busy .cr-tag { background: #FDBA74; }
+.cr-card.lv-mid  { border-color: rgba(250,204,21,.5); }  .cr-card.lv-mid .cr-tag  { background: #FDE047; }
+.cr-card.lv-low  { border-color: rgba(52,211,153,.5); }  .cr-card.lv-low .cr-tag  { background: #6EE7B7; }
+.cr-card.lv-none { border-color: rgba(103,232,249,.5); } .cr-card.lv-none .cr-tag { background: #67E8F9; }
+.cr-foot a { color: #93C5FD; }
+.cr-roads { margin-top: 8px; }
+.cr-more { font-size: 13px; color: #94A3B8; margin-left: 4px; }
+.cr-caution { font-size: 13px; color: #FDE68A; margin-top: 8px; line-height: 1.6; }

@@ -2139,6 +2139,125 @@ async function snoozeTodo3Days(todoId) {
   showToast('已延後 3 天');
 }
 
+// ==================== 競爭雷達（safari 分支新增）====================
+// 在「找地點」這一關輸入路名，用營業登記資料算出同類店有幾家、跟同區比算多還是少，
+// 並依競爭程度建議：換地點（同區熱鬧但同類少的街）、做出差異、換客群。
+let compLast = null;   // 最近一次的結果，關卡面板重畫時不用重查
+let compBusy = false;
+
+const COMP_LEVEL = {
+  high:    { cls: 'high', tag: '競爭激烈', say: '這條街的同類店，比同一區大部分的街都多。' },
+  busy:    { cls: 'busy', tag: '熱鬧但擁擠', say: '同類店很多，但這條街本身就很熱鬧，同類的比例其實不算高。人多、對手也多。' },
+  mid:     { cls: 'mid',  tag: '競爭中等', say: '同類店的數量跟同區平均差不多。' },
+  low:     { cls: 'low',  tag: '競爭較少', say: '同類店比同區平均少。' },
+  none:    { cls: 'none', tag: '還沒有同類店', say: '這條街還沒有登記的同類店。' },
+  unknown: { cls: 'none', tag: '只看得到總數', say: '還不確定你要賣什麼，先列出這條街的餐飲店總數。補上你的品項，就能比較同類店。' },
+};
+
+function compSavedRoad() {
+  try { return localStorage.getItem('crRoad') || ''; } catch (e) { return ''; }
+}
+
+function renderCompRadar() {
+  const box = document.getElementById('compRadar');
+  if (!box) return;
+  const road = compLast && compLast.road ? compLast.road : compSavedRoad();
+  box.innerHTML = `
+    <div class="cr-box">
+      <form class="cr-form" onsubmit="compSubmit(event)">
+        <input id="crRoad" value="${esc(road)}" placeholder="輸入路名或地標，例如：師大路、政治大學" aria-label="路名或地標" />
+        <button type="submit" class="smp-btn primary" ${compBusy ? 'disabled' : ''}>${compBusy ? '查詢中…' : '查競爭'}</button>
+      </form>
+      <div class="cr-hint">用政府營業登記資料，算這條街（或地標附近 500 公尺內的路）有幾家跟你同類的店，再跟同一區其他街比較。</div>
+      <div id="crResult">${compLast ? compResultHtml(compLast) : ''}</div>
+    </div>`;
+}
+
+async function compSubmit(e) {
+  if (e) e.preventDefault();
+  const road = document.getElementById('crRoad').value.trim();
+  if (!road || compBusy) return;
+  try { localStorage.setItem('crRoad', road); } catch (err) { /* 瀏覽器不給存就算了 */ }
+  compBusy = true; renderCompRadar();
+  try {
+    const res = await fetch('api/v1/competition', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ road }),
+    });
+    compLast = await res.json().catch(() => null);
+    if (!res.ok || !compLast) compLast = { ok: false, message: '查詢時出了點問題，請稍後再試，或直接輸入路名。' };
+    if (!compLast.ok) compLast.road = road;
+  } catch (err) {
+    compLast = { ok: false, road, message: '連不到網站後端，請確認跑網站的視窗還開著。' };
+  }
+  compBusy = false; renderCompRadar();
+}
+
+function compResultHtml(r) {
+  if (!r.ok) return `<div class="cr-msg">${esc(r.message || '查不到這條街。')}</div>`;
+  const L = COMP_LEVEL[r.level] || COMP_LEVEL.unknown;
+  const isPlace = r.mode === 'place';
+  const where = isPlace ? `${r.place}附近 ${r.radius} 公尺` : `${r.city}${r.districts.length === 1 ? r.districts[0] : ''}${r.road}`;
+  const tname = r.type ? r.type.name : '';
+  const lines = [];
+  if (r.type) {
+    lines.push(isPlace
+      ? `附近平均每條路 <b>${r.per_road}</b> 家同類店，同一區每條街平均 <b>${r.district_avg_same}</b> 家。`
+      : `同一區每條街平均 <b>${r.district_avg_same}</b> 家同類店${r.rank_pct != null ? `，這條街比同區 <b>${r.rank_pct}%</b> 的街多` : ''}。`);
+    if (r.share != null && r.district_share != null)
+      lines.push(`每 100 家餐飲店裡有 <b>${r.share}</b> 家是同類（同區平均 ${r.district_share} 家）。`);
+  }
+  const tips = [];
+  if (['high', 'busy'].includes(r.level) && r.alternatives.length) {
+    tips.push(`<b>換個地點看看</b>：同一區裡餐飲店不少、但同類比較少的街：` +
+      r.alternatives.map(a => `<button type="button" class="cr-alt" onclick="compTry('${esc(a.road)}')">${esc(a.road)}（${a.all} 家餐飲、同類 ${a.same} 家）</button>`).join(''));
+  }
+  if (['high', 'busy', 'mid'].includes(r.level)) {
+    if (r.brand_tips.length) tips.push(`<b>做出跟別人不一樣的地方</b>：${r.brand_tips.map(esc).join('；')}`);
+    tips.push('<b>換個客群或時段</b>：例如主打外送、早上的上班族、附近學校的學生，避開跟大店在同一個時段正面搶客人。');
+  }
+  if (['low', 'none'].includes(r.level)) {
+    tips.push('<b>先去現場確認</b>：同類少可能是機會，也可能是這裡沒有這種客人。挑平日和假日各去一次，看看人潮和客群。<a href="/static/site_check.html" target="_blank" rel="noopener">打開踩點紀錄表 ↗</a>');
+  }
+  return `
+    <div class="cr-card lv-${L.cls}">
+      <div class="cr-top"><span class="cr-tag">${L.tag}</span><span class="cr-where">${esc(where)}</span></div>
+      <div class="cr-big">${isPlace ? `附近 ${r.roads.length} 條路共` : ''}登記了 <b>${r.all_food}</b> 家餐飲店${r.type ? `，其中「${esc(tname)}」<b>${r.same}</b> 家` : ''}</div>
+      ${isPlace ? `<div class="cr-roads">${r.roads.slice(0, 8).map(x => `<button type="button" class="cr-alt" onclick="compTry('${esc(x.road)}')" title="查這條路">${esc(x.road)}（餐飲 ${x.all}${r.type ? `・同類 ${x.same}` : ''}）</button>`).join('')}${r.roads.length > 8 ? `<span class="cr-more">…還有 ${r.roads.length - 8} 條</span>` : ''}</div>
+        <div class="cr-caution">路只要有一段在 ${r.radius} 公尺內，就會整條算進去，所以數字可能偏多；點上面的路名可以單獨查那條路。${r.approx ? '<br>附近的路是在地標中心和東南西北各找一次最近的路，可能漏掉幾條小路；沒寫第幾段的長路不會算進去。' : ''}</div>` : ''}
+      <div class="cr-say">${isPlace ? L.say.replace(/這條街/g, '這附近') : L.say}</div>
+      ${lines.length ? `<div class="cr-lines">${lines.join('<br>')}</div>` : ''}
+      ${r.risk && r.type ? `<div class="cr-risk">${esc(r.risk)}</div>` : ''}
+      ${tips.length ? `<ul class="cr-tips">${tips.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
+      ${!r.type && r.top_kinds.length ? `<div class="cr-lines">這條街最多的是：${r.top_kinds.map(k => `${esc(k.kind)} ${k.count} 家`).join('、')}</div>` : ''}
+      <div class="cr-actions"><button type="button" class="smp-btn" onclick="compAsk()">問總顧問這條街適不適合</button></div>
+      <div class="cr-foot">${compSourceHtml(r)}沒登記的小攤算不到；只登記地址、沒在營業的也會算進來。最準的還是自己去現場數。</div>
+    </div>`;
+}
+
+function compSourceHtml(r) {
+  const src = r.source || {};
+  const name = [src.agency, src.title].filter(Boolean).join('・') || '政府營業登記資料';
+  const link = /^https:\/\//.test(src.url || '') ? `<a href="${esc(src.url)}" target="_blank" rel="noopener">${esc(name)} ↗</a>` : esc(name);
+  return `資料來源：${link}（資料日期：${esc(r.as_of)}）${r.map_source ? `；地標位置與附近道路：${esc(r.map_source)}` : ''}。`;
+}
+
+function compTry(road) {
+  const input = document.getElementById('crRoad');
+  if (input) { input.value = road; compSubmit(); }
+}
+
+function compAsk() {
+  const r = compLast;
+  if (!r || !r.ok) return;
+  closeStagePanel();
+  openAdvisorDrawer();
+  const tname = r.type ? r.type.name : '餐飲店';
+  usePromptStarter(r.mode === 'place'
+    ? `${r.place}附近適合開${tname}嗎？附近 ${r.roads.length} 條路登記了 ${r.all_food} 家餐飲店${r.type ? `，同類有 ${r.same} 家` : ''}，我該注意什麼？`
+    : `${r.city}${r.road}適合開${tname}嗎？這條街登記了 ${r.all_food} 家餐飲店${r.type ? `，同類有 ${r.same} 家` : ''}，我該注意什麼？`);
+  handleChatSubmit();
+}
+
 // ==================== 針對待辦的建議問題（safari 分支新增）====================
 // 從儀表板卡片或待辦清單點「問顧問」時，不直接送出固定問題，
 // 而是在輸入框上方列出幾個針對這件待辦的問題，點一下就送出；也可以自己打字。
@@ -3206,11 +3325,13 @@ function openStagePanel(n, isRefresh) {
         <div class="smp-actions">${actions.join('')}</div>
         ${n === 1 ? costBasisHtml() : ''}
         ${n === 1 ? '<div class="smp-tools-title">你的數字與定價模擬</div><div id="smToolsSlot"></div>' : ''}
+        ${n === 2 ? '<div class="smp-tools-title">競爭雷達：這條街有多少同類店？</div><div id="compRadar"></div>' : ''}
       </main>
     </div>`;
 
   // 第 1 關：把原本的數字卡片和模擬器搬進來
   if (n === 1 && keepTools) document.getElementById('smToolsSlot').appendChild(keepTools);
+  if (n === 2) renderCompRadar(); // 第 2 關：競爭雷達（safari 分支新增）
 
   const wasHidden = panel.hidden;
   panel.hidden = false;

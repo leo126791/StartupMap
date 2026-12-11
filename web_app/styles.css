@@ -2372,3 +2372,5 @@ body.stage-open { overflow: hidden; }
 .fd-course-sub a { color: #93C5FD; }
 .fd-course ul { margin: 6px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.65; color: #E2E8F0; }
 .fd-course ul b { color: #fff; }
+.fd-flash { box-shadow: 0 0 0 3px #FBBF24, 0 0 24px rgba(251,191,36,.45); transition: box-shadow .3s; }
+.fd-focus { color: #FDE68A; }

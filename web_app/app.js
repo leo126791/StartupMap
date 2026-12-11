@@ -1995,6 +1995,7 @@ function tdAsk(id) {
   const td = currentUser.todos.find(t => t.id === id);
   const g = tdGuide(td);
   if (!(td.step > 0)) tdSetStep(id, 1);
+  if (fundShowForTodo(td)) return;  // 貸款、補助的待辦：顯示有出處的步驟（safari 分支新增）
   switchWorkspacePage('advisor');
   if (!g.ask) { openTaskAsk(id, g.adv); return; } // 一般待辦：先給建議問題讓使用者點（safari 分支新增）
   selectAdvisor(g.adv);
@@ -2148,6 +2149,8 @@ const FUND_PROGRAMS = [
     id: 'tpe-grant', kind: 'grant', name: '臺北市產業發展創業補助', agency: '臺北市政府產業發展局', scope: '臺北市',
     amount: '每案最高 100 萬元；計畫總經費未滿 200 萬元時，最多補助總經費的 50%',
     perk: '是補助，不用還。核准後先撥 50%，結案審查通過後再撥剩下的',
+    focus: { t: '計畫要以技術、服務、產品或內容的「創新」為核心，並寫出市場營運目標。一般小吃店如果沒有創新的地方，很難拿到。', src: 2 },
+    when: { t: '官網目前沒有公告固定的收件梯次，是分批審查（最近一次審議是 115/11/20）。不管什麼時候送件，都要在登記後 1 年內。送件前請先看官網最新消息。', src: 1 },
     needRegistered: true, age: null, course: '', yearsMax: null, grantDeadline: true,
     extra: ['這個創業計畫沒拿過其他政府單位的補助', '計畫期程 8 個月到 1 年 6 個月', '要出席簡報審查；申請日起 1 年內最多申請 2 次'],
     steps: [
@@ -2161,7 +2164,8 @@ const FUND_PROGRAMS = [
     peer: '近 5 年餐飲業得獎 5 件，詳見下方「同業搶補助的情況」。',
     phone: '',
     sources: [{ label: '臺北市產業發展創業補助申請須知', url: 'https://laws.gov.taipei/law/LawSearch/LawExport/FL077635?type=0' },
-      { label: '臺北市產業發展獎勵補助計畫官網', url: 'https://www.industry-incentive.taipei' }],
+      { label: '臺北市產業發展獎勵補助計畫官網（最新消息）', url: 'https://www.industry-incentive.taipei' },
+      { label: '官網：創業補助說明', url: 'https://www.industry-incentive.taipei/about/3' }],
   },
   {
     id: 'moea-youth', name: '青年創業貸款', agency: '經濟部中小及新創企業署', scope: '全國',
@@ -2236,11 +2240,13 @@ const FUND_PROGRAMS = [
   },
 ];
 
+// 問卷答案依帳號分開存，同一台電腦切換帳號時不會看到別人的答案
+function fundKey() { return 'fundCheck_' + ((currentUser && currentUser.email) || ''); }
 function fundLoad() {
-  try { return JSON.parse(localStorage.getItem('fundCheck') || '{}'); } catch (e) { return {}; }
+  try { return JSON.parse(localStorage.getItem(fundKey()) || '{}'); } catch (e) { return {}; }
 }
 function fundSave(v) {
-  try { localStorage.setItem('fundCheck', JSON.stringify(v)); } catch (e) { /* 存不了就算了 */ }
+  try { localStorage.setItem(fundKey(), JSON.stringify(v)); } catch (e) { /* 存不了就算了 */ }
 }
 
 function fundDefaultRegistered() {
@@ -2315,12 +2321,13 @@ function renderFundBox() {
     const st = fundStatus(rows);
     const links = p.sources.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)} ↗</a>`).join('　');
     return `
-      <div class="fd-card st-${st.cls}">
+      <div class="fd-card st-${st.cls}" id="fd-${esc(p.id)}">
         <div class="fd-top"><span class="fd-tag">${st.tag}</span>${p.kind === 'grant' ? '<span class="fd-kind">補助・不用還</span>' : '<span class="fd-kind loan">貸款・要還</span>'}<span class="fd-scope">${esc(p.scope)}</span></div>
         <div class="fd-name">${esc(p.name)}</div>
         <div class="fd-agency">${esc(p.agency)}${p.phone ? `・諮詢專線 ${esc(p.phone)}` : ''}</div>
         <div class="fd-amount"><b>額度</b>${esc(p.amount)}</div>
         <div class="fd-perk"><b>優惠</b>${esc(p.perk)}</div>
+        ${['focus', 'when'].filter(k => p[k]).map(k => `<div class="fd-rate fd-${k}"><b>${k === 'focus' ? '重點' : '時間'}</b>${esc(p[k].t)} <a class="fd-cite" href="${esc(p.sources[p[k].src].url)}" target="_blank" rel="noopener">［出處］</a></div>`).join('')}
         <ul class="fd-rows">${rows.map(r => `<li class="r-${r.s}"><span>${icon[r.s]}</span>${esc(r.t)}</li>`).join('')}
           ${p.extra.map(t => `<li class="r-info"><span>・</span>${esc(t)}</li>`).join('')}</ul>
         <div class="fd-rate"><b>通過率</b>${p.rate ? `${esc(p.rate.t)}${p.rate.src != null ? ` <a class="fd-cite" href="${esc(p.sources[p.rate.src].url)}" target="_blank" rel="noopener">［出處］</a>` : ''}` : '官方未公布'}</div>
@@ -2361,7 +2368,7 @@ function fundCourseHtml(list) {
   if (!need.length) return '';
   const names = need.map(p => `<li><b>${esc(p.name)}</b>：${esc(p.course)}</li>`).join('');
   return `
-    <div class="fd-course">
+    <div class="fd-course" id="fdCourse">
       <div class="fd-course-title">不管申請哪一個貸款，都可以先上創業課程</div>
       <div class="fd-course-sub">下面的貸款都要求上過課，還在籌備、還不能申請的人，現在就能先做這件事：</div>
       <ul>${names}</ul>
@@ -2417,6 +2424,32 @@ async function fundAddTodo(id) {
   const data = await res.json().catch(() => ({}));
   if (data.user) { currentUser = data.user; refreshWorkspaceUI(); showToast(p.grantDeadline ? '已加到待辦清單，這件有申請期限，不能往後延' : '已加到待辦清單，期限先抓 30 天，可以再調整'); }
   else showToast('沒有加成功，請再試一次');
+}
+
+// 從貸款、補助卡片加進來的待辦：問問題時不交給 AI（示範模式會答非所問，真的 AI 也可能講錯數字），
+// 直接打開第 1 關，展開那張卡片整理好、每一步都有出處的申請步驟
+function fundTodoTarget(t) {
+  const title = (t && t.title) || '';
+  if (/^上創業課程/.test(title)) return { el: 'fdCourse' };
+  const p = FUND_PROGRAMS.find(x => title.includes(`「${x.name}」`));
+  return p ? { el: 'fd-' + p.id, id: p.id } : null;
+}
+
+function fundShowForTodo(t) {
+  const target = fundTodoTarget(t);
+  if (!target) return false;
+  if (target.id) fundOpen.add(target.id);
+  switchWorkspacePage('dashboard');
+  openStagePanel(1);
+  setTimeout(() => {
+    const el = document.getElementById(target.el);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('fd-flash');
+    setTimeout(() => el.classList.remove('fd-flash'), 2400);
+  }, 80);
+  showToast('這件依官方資料整理，直接顯示申請步驟和出處');
+  return true;
 }
 
 // 申請步驟：只顯示從官方要點或出處整理的固定內容，不交給 AI 回答，避免講錯數字或流程
@@ -2511,7 +2544,7 @@ function fundPeerHtml(city) {
       <div class="pr-legend"><span><i></i>全部得獎</span><span><b></b>住宿及餐飲業</span>（數字＝餐飲／全部）</div>
       <div class="pr-read"><b>怎麼看</b>
         <ul>
-          <li>餐飲同業拿到的件數很少，所以跟同業搶的不多；但也表示得獎的大多不是一般餐飲店。</li>
+          <li>餐飲同業拿到的件數很少，所以跟同業搶的不多；但也表示得獎的大多不是一般餐飲店。官網寫明創業計畫要以技術、服務、產品或內容的創新為核心。</li>
           <li>這份名單<b>只有得獎的</b>，沒有「申請了但沒過」的件數，所以算不出餐飲業的通過率。</li>
           <li>下面是餐飲業得獎的計畫名稱，可以看看別人怎麼寫，想想你的店有什麼不一樣。</li>
         </ul></div>
@@ -2538,7 +2571,7 @@ const COMP_LEVEL = {
 };
 
 function compSavedRoad() {
-  try { return localStorage.getItem('crRoad') || ''; } catch (e) { return ''; }
+  try { return localStorage.getItem('crRoad_' + ((currentUser && currentUser.email) || '')) || ''; } catch (e) { return ''; }
 }
 
 function renderCompRadar() {
@@ -2560,7 +2593,7 @@ async function compSubmit(e) {
   if (e) e.preventDefault();
   const road = document.getElementById('crRoad').value.trim();
   if (!road || compBusy) return;
-  try { localStorage.setItem('crRoad', road); } catch (err) { /* 瀏覽器不給存就算了 */ }
+  try { localStorage.setItem('crRoad_' + ((currentUser && currentUser.email) || ''), road); } catch (err) { /* 瀏覽器不給存就算了 */ }
   compBusy = true; renderCompRadar();
   try {
     const res = await fetch('api/v1/competition', {
@@ -2670,6 +2703,7 @@ function taskAskChips(t) {
 function openTaskAsk(id, adv) {
   const t = ((currentUser && currentUser.todos) || []).find(x => x.id === id);
   if (!t) return;
+  if (fundShowForTodo(t)) return;
   if (adv) {
     chatNew();
     selectAdvisor(adv);
@@ -3584,7 +3618,7 @@ function renderNextAction() {
     <div class="sn-label">
       <span class="sn-badge">${badge}</span>
       ${due ? `<span class="sn-due ${hot ? 'hot' : ''}">${esc(due)}</span>` : ''}
-      <span class="sn-kind">${hard ? '法定期限・不能延後' : '自己排的進度・可以調整'}</span>
+      <span class="sn-kind">${hard ? (/過了就不能申請/.test(t.note || '') ? '申請期限・不能延後' : '法定期限・不能延後') : '自己排的進度・可以調整'}</span>
     </div>
     <div class="sn-title">${esc(t.title)}</div>
     ${notes.join('')}
@@ -3614,6 +3648,7 @@ const NEXT_ACTION_ASKS = {
 function nextActionAsk(id, kind) {
   const t = ((currentUser && currentUser.todos) || []).find(x => x.id === id);
   if (!t) return;
+  if (fundShowForTodo(t)) return;
   openAdvisorDrawer();
   document.getElementById('chatInput').value = (NEXT_ACTION_ASKS[kind] || NEXT_ACTION_ASKS.how)(t);
   handleChatSubmit();

@@ -738,7 +738,7 @@ class StateStore:
                     except ValueError:
                         limit = None
                     if limit and new_due > limit:
-                        raise ValueError(f"這是法定期限，只能提前，不能晚於 {original}。")
+                        raise ValueError(f"這件有法定或申請期限，只能提前，不能晚於 {original}。")
                     if original:
                         item["original_due_date"] = original
                 item["due_date"] = new_due.strftime("%Y-%m-%d")

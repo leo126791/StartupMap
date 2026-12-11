@@ -2168,7 +2168,7 @@ function renderCompRadar() {
         <input id="crRoad" value="${esc(road)}" placeholder="輸入路名或地標，例如：師大路、政治大學" aria-label="路名或地標" />
         <button type="submit" class="smp-btn primary" ${compBusy ? 'disabled' : ''}>${compBusy ? '查詢中…' : '查競爭'}</button>
       </form>
-      <div class="cr-hint">用政府營業登記資料，算這條街（或地標附近 500 公尺內的路）有幾家跟你同類的店，再跟同一區其他街比較。</div>
+      <div class="cr-hint">${compBusy ? '查詢中…輸入地標的話，要找出附近的路，大約需要 10 秒，請稍等。' : '用政府營業登記資料，算這條街（或地標附近 500 公尺內的路）有幾家跟你同類的店，再跟同一區其他街比較。'}</div>
       <div id="crResult">${compLast ? compResultHtml(compLast) : ''}</div>
     </div>`;
 }
@@ -2223,7 +2223,7 @@ function compResultHtml(r) {
       <div class="cr-top"><span class="cr-tag">${L.tag}</span><span class="cr-where">${esc(where)}</span></div>
       <div class="cr-big">${isPlace ? `附近 ${r.roads.length} 條路共` : ''}登記了 <b>${r.all_food}</b> 家餐飲店${r.type ? `，其中「${esc(tname)}」<b>${r.same}</b> 家` : ''}</div>
       ${isPlace ? `<div class="cr-roads">${r.roads.slice(0, 8).map(x => `<button type="button" class="cr-alt" onclick="compTry('${esc(x.road)}')" title="查這條路">${esc(x.road)}（餐飲 ${x.all}${r.type ? `・同類 ${x.same}` : ''}）</button>`).join('')}${r.roads.length > 8 ? `<span class="cr-more">…還有 ${r.roads.length - 8} 條</span>` : ''}</div>
-        <div class="cr-caution">路只要有一段在 ${r.radius} 公尺內，就會整條算進去，所以數字可能偏多；點上面的路名可以單獨查那條路。${r.approx ? '<br>附近的路是在地標中心和東南西北各找一次最近的路，可能漏掉幾條小路；沒寫第幾段的長路不會算進去。' : ''}</div>` : ''}
+        <div class="cr-caution">路只要有一段在 ${r.radius} 公尺內，就會整條算進去，所以數字可能偏多；點上面的路名可以單獨查那條路。${r.approx ? '<br>附近的路是用地標本身的地址，加上中心和八個方向各找一次最近的路，可能還是會漏掉幾條；沒寫第幾段的長路不會算進去。' : ''}</div>` : ''}
       <div class="cr-say">${isPlace ? L.say.replace(/這條街/g, '這附近') : L.say}</div>
       ${lines.length ? `<div class="cr-lines">${lines.join('<br>')}</div>` : ''}
       ${r.risk && r.type ? `<div class="cr-risk">${esc(r.risk)}</div>` : ''}
@@ -2252,9 +2252,11 @@ function compAsk() {
   closeStagePanel();
   openAdvisorDrawer();
   const tname = r.type ? r.type.name : '餐飲店';
+  // 問題裡要有路名、不要出現「登記、稅、罰」等字，總顧問才會用店家資料回答地點問題（沒接 AI 時也一樣）
+  const mainRoads = r.mode === 'place' ? r.roads.slice(0, 2).map(x => x.road).join('、') : '';
   usePromptStarter(r.mode === 'place'
-    ? `${r.place}附近適合開${tname}嗎？附近 ${r.roads.length} 條路登記了 ${r.all_food} 家餐飲店${r.type ? `，同類有 ${r.same} 家` : ''}，我該注意什麼？`
-    : `${r.city}${r.road}適合開${tname}嗎？這條街登記了 ${r.all_food} 家餐飲店${r.type ? `，同類有 ${r.same} 家` : ''}，我該注意什麼？`);
+    ? `${r.city}${mainRoads}一帶（${r.place}附近）適合開${tname}嗎？附近 ${r.roads.length} 條路共有 ${r.all_food} 家餐飲店${r.type ? `，同類 ${r.same} 家` : ''}，競爭多不多、我該注意什麼？`
+    : `${r.city}${r.road}適合開${tname}嗎？這條街有 ${r.all_food} 家餐飲店${r.type ? `，同類 ${r.same} 家` : ''}，競爭多不多、我該注意什麼？`);
   handleChatSubmit();
 }
 

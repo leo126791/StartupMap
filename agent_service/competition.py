@@ -159,6 +159,7 @@ async def _geocode(place: str, city_hint: str) -> Optional[Dict[str, Any]]:
         "name": rows[0].get("name") or place,
         "city": _norm_city(a.get("city") or a.get("county") or a.get("state") or ""),
         "district": a.get("city_district") or a.get("suburb") or a.get("town") or a.get("district") or "",
+        "own_road": _base_road(a.get("road", "")),   # 地標本身地址上的路（例如北科大→忠孝東路三段）
     }
 
 
@@ -180,12 +181,14 @@ async def _roads_near(lat: float, lon: float, radius: int = RADIUS_M) -> List[st
 
 
 async def _roads_by_reverse(lat: float, lon: float, radius: int = RADIUS_M) -> Tuple[List[str], List[str]]:
-    """備案：Overpass 忙的時候，改在中心點和東南西北各一點，問 Nominatim「最近的路是哪條」。
+    """在中心點和八個方向各一點，問 Nominatim「最近的路是哪條」。
     比較粗略，可能漏掉幾條路。Nominatim 規定每秒最多一次，所以每次之間休息 1 秒。"""
     d = radius * 0.6
     dlat = d / 111_000
     dlon = d / (111_000 * max(math.cos(math.radians(lat)), 0.1))
-    points = [(lat, lon), (lat + dlat, lon), (lat - dlat, lon), (lat, lon + dlon), (lat, lon - dlon)]
+    # 中心＋八個方向（東西南北和四個斜角），比只問四個方向不容易漏掉大馬路
+    points = [(lat, lon)] + [(lat + dlat * math.cos(math.radians(a)), lon + dlon * math.sin(math.radians(a)))
+                             for a in range(0, 360, 45)]
     names = set()
     districts = set()
     async with httpx.AsyncClient(timeout=15, headers=HEADERS) as c:
@@ -216,7 +219,7 @@ async def _roads_by_reverse(lat: float, lon: float, radius: int = RADIUS_M) -> T
 def _match_road(city: str, district, road: str, width: int) -> List[Tuple[str, str, List[int]]]:
     """在這個縣市找這條路；同名的路在好幾區都有時，只取地標附近碰得到的那幾區
     （例如師大路跨中正、大安兩區，台電大樓附近兩邊都算；新北好幾區都有的中山路，則只算附近那區）"""
-    allowed = {district} if isinstance(district, str) else set(district)
+    allowed = None if district is None else ({district} if isinstance(district, str) else set(district))
     data = market_answer._streets()["streets"].get(city, {})
     hits = []
     for d, rs in data.items():
@@ -225,12 +228,43 @@ def _match_road(city: str, district, road: str, width: int) -> List[Tuple[str, s
                                 and re.fullmatch(r"[一二三四五六七八九十]段", name[len(road):])):
                 hits.append((d, name, v))
     ds = {h[0] for h in hits}
-    if len(ds) > 1:
+    if len(ds) > 1 and allowed is not None:
         hits = [h for h in hits if h[0] in allowed] if ds & allowed else []
     # 沒寫段、卻對到好幾段：路太長，整條算進去會嚴重偏多，所以先不算（使用者可以點路名或自己輸入某一段來查）
     if not re.search(r"段$", road) and len({h[1] for h in hits}) > 1:
         hits = []
     return hits
+
+
+def _km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+_seg_cache: Dict[str, Optional[Tuple[float, float]]] = {}
+
+
+async def _segment_point(city: str, district: str, road: str) -> Optional[Tuple[float, float]]:
+    """查某區那一段路在地圖上的位置（Nominatim 每秒最多一次，所以先休息 1 秒）"""
+    key = f"{city}{district}{road}"
+    if key in _seg_cache:
+        return _seg_cache[key]
+    await asyncio.sleep(1.1)
+    pt = None
+    try:
+        async with httpx.AsyncClient(timeout=15, headers=HEADERS) as c:
+            r = await c.get(NOMINATIM, params={"q": f"{road}, {district}, {city}", "format": "json",
+                                               "countrycodes": "tw", "limit": 1, "accept-language": "zh-TW"})
+            r.raise_for_status()
+            rows = r.json()
+            if rows:
+                pt = (float(rows[0]["lat"]), float(rows[0]["lon"]))
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        print(f"[競爭雷達] 查路段位置失敗：{key} {type(e).__name__} {e}", flush=True)
+    _seg_cache[key] = pt
+    return pt
 
 
 async def analyze_place(place: str, profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -249,6 +283,9 @@ async def analyze_place(place: str, profile: Optional[Dict[str, Any]] = None) ->
             # 公開的 Overpass 伺服器實測幾乎都忙到回不了，改成直接用 Nominatim 反查（約 5 秒）。
             # 之後如果有穩定的 Overpass 可用，再把 _roads_near 接回來。
             (roads, near_ds), approx = await _roads_by_reverse(geo["lat"], geo["lon"]), True
+            if geo.get("own_road") and geo["own_road"] not in roads:
+                roads = sorted(set(roads) | {geo["own_road"]})
+                roads = [n for n in roads if re.search(r"段$", n) or not any(m != n and m.startswith(n) for m in roads)]
             geo["near_districts"] = near_ds
         geo["roads"], geo["approx"] = roads, approx
         _place_cache[key] = geo
@@ -271,9 +308,20 @@ async def analyze_place(place: str, profile: Optional[Dict[str, Any]] = None) ->
     width = len(kinds) + 1
     matched: List[Tuple[str, str, List[int]]] = []
     seen = set()
+    near = {geo["district"], *geo.get("near_districts", [])} - {""}
     for road in roads:
-        near = {geo["district"], *geo.get("near_districts", [])} - {""}
-        for d, name, v in _match_road(city, near, road, width):
+        hits = _match_road(city, None, road, width)
+        ds = {d for d, _, _ in hits}
+        if len(ds) > 1:
+            # 同名的路在好幾區都有：附近碰得到的區直接算；其他區要查那一段在哪裡，1.5 公里內才算
+            # （例如羅斯福路四段跨大安、中正兩區要兩邊都算；新北好幾區都有的中山路一段則只算附近那條）
+            keep = ds & near
+            for d in sorted(ds - near):
+                pt = await _segment_point(city, d, road)
+                if pt and _km(geo["lat"], geo["lon"], pt[0], pt[1]) <= 1.5:
+                    keep.add(d)
+            hits = [h for h in hits if h[0] in keep]
+        for d, name, v in hits:
             if (d, name) not in seen:
                 seen.add((d, name))
                 matched.append((d, name, v))

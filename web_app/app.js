@@ -288,6 +288,9 @@ async function enterNewbieDemo() {
   toggleDemoCorner(false);
   const res = await fetch('api/v1/auth/demo-newbie', { method: 'POST' });
   const data = await res.json();
+  // 重設體驗帳號時，一併清掉這個帳號存在瀏覽器裡的貸款問卷和競爭雷達路名（safari 分支新增）
+  try { ['fundCheck_', 'crRoad_'].forEach(k => localStorage.removeItem(k + ((data.user && data.user.email) || ''))); } catch (e) { /* 存取不到就算了 */ }
+  compLast = null; fundOpen.clear();
   showToast('已切換至初次創業者體驗帳號（進入創業健檢）');
   routeUserAfterAuth(data.user);
 }

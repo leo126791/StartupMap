@@ -31,6 +31,10 @@ def _same_count(v: List[int], kinds: List[str], street_kinds: List[str]) -> int:
     return sum(v[kinds.index(k)] for k in street_kinds if k in kinds)
 
 
+# 路名全市不重複的縣市：同一個路名出現在好幾區，就是同一條路跨區
+UNIQUE_ROAD_CITIES = {"臺北市"}
+
+
 def analyze(road: str, district: str = "", profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     profile = profile or {}
     road = (road or "").strip()
@@ -49,12 +53,13 @@ def analyze(road: str, district: str = "", profile: Optional[Dict[str, Any]] = N
     if not ds:
         return {"ok": False, "reason": "ambiguous", "road": name, "cities": others[:6],
                 "message": f"「{name}」在好幾個縣市都有，請在前面加上縣市或區，例如「{(others or [''])[0]}{name}」。"}
-    if len(ds) > 1:
-        # 同一個路名在好幾區都有（例如新北市有 5 條「中山路一段」），可能是完全不同的路，
-        # 加在一起會讓數字變得很大、而且不準，所以請使用者選一區
+    if len(ds) > 1 and city not in UNIQUE_ROAD_CITIES:
+        # 縣市合併後，很多區各有自己的同名路（例如新北市三芝、八里、板橋、樹林、永和都有「中山路一段」），
+        # 加在一起會讓數字變大又不準，所以請使用者選一區。
+        # 臺北市的路名全市不重複，跨區的是同一條路（例如師大路橫跨大安、中正），照舊整條加總。
         options = sorted(({"district": d, "all": v[-1]} for d, v in ds.items()), key=lambda o: -o["all"])
         return {"ok": False, "reason": "pick_district", "city": city, "road": name, "options": options,
-                "message": f"{city}有 {len(ds)} 個區都有「{name}」，可能是不同的路，加在一起會不準。請選你要查的那一區："}
+                "message": f"{city}有 {len(ds)} 個區都有「{name}」。不同區的同名路可能是不同的路，加在一起會不準，請選你要查的那一區："}
 
     types = type_answer.types_of("", profile)
     t = types[0] if types else None

@@ -224,6 +224,12 @@ class RescheduleTodoRequest(BaseModel):
     due_date: str
 
 
+class UpdateTodoRequest(BaseModel):
+    title: Optional[str] = None
+    note: Optional[str] = None
+    category: Optional[str] = None
+
+
 class ReviewTodoProofRequest(BaseModel):
     file_base64: Optional[str] = None
     file_mime: Optional[str] = None
@@ -620,6 +626,28 @@ async def reschedule_todo(todo_id: str, req: RescheduleTodoRequest) -> Dict[str,
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/v1/todos/{todo_id}/edit")
+async def edit_todo(todo_id: str, req: UpdateTodoRequest) -> Dict[str, Any]:
+    """修改待辦的名稱、說明或負責顧問（safari 分支新增）"""
+    try:
+        user = state_store.update_todo(todo_id, title=req.title, note=req.note, category=req.category)
+        return {"ok": True, "user": user}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/v1/todos/{todo_id}/delete")
+async def delete_todo(todo_id: str) -> Dict[str, Any]:
+    """刪除一筆待辦（safari 分支新增）"""
+    try:
+        user = state_store.delete_todo(todo_id)
+        return {"ok": True, "user": user}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.post("/api/v1/todos/{todo_id}/review")

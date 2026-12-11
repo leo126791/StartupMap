@@ -1830,6 +1830,7 @@ function tdGuide(td) {
     g = hit ? { ...hit[1] } : { t: full, s1: url ? '看清楚怎麼辦' : '先把這件事辦好', s2: '有收據或文件就上傳' };
   }
   if (td.source_label === '官方參考出處') g.t = full; // 自己新增的待辦，標題照使用者打的
+  if (td.custom_title) g.t = full; // 使用者編輯過名稱，就照使用者改的（safari 分支新增）
   if (g.doc === undefined) g.doc = true;
   if (url && !g.ask) g.link = g.link || (/law\.|LawContent/i.test(url) ? '看規定' : '看說明');
   else g.link = '';
@@ -1962,6 +1963,7 @@ function renderTodoDetail() {
     ${more}
     <div class="td-foot">
       <button type="button" onclick="openRescheduleModal('${id}')">調整日期</button>
+      <button type="button" onclick="openEditTodoModal('${id}')">編輯</button>
       <button type="button" onclick="tdAsk('${id}')">問${esc(adv.title.replace('試算顧問', '顧問').replace('登記顧問', '顧問').replace('合規顧問', '顧問').replace('品牌行銷', '行銷'))}</button>
     </div>`;
 }
@@ -2230,6 +2232,80 @@ async function submitReschedule() {
     err.textContent = '連不到網站後端，請確認跑網站的視窗還開著。';
     err.hidden = false;
     save.disabled = false;
+  }
+}
+
+// ==================== 編輯與刪除待辦（safari 分支新增）====================
+const ET_CATEGORIES = [['法規合規', '法規合規顧問'], ['財稅登記', '財稅登記顧問'], ['成本試算', '成本試算顧問'], ['品牌行銷', '品牌行銷顧問']];
+let etTodoId = null;
+
+function openEditTodoModal(id) {
+  const t = ((currentUser && currentUser.todos) || []).find(x => x.id === id);
+  if (!t) return;
+  etTodoId = id;
+  document.getElementById('etName').value = t.title || '';
+  document.getElementById('etNote').value = t.note || '';
+  const opts = ET_CATEGORIES.slice();
+  if (t.category && !opts.some(([v]) => v === t.category)) opts.unshift([t.category, `${t.category}（目前）`]);
+  document.getElementById('etCat').innerHTML = opts.map(([v, label]) =>
+    `<option value="${esc(v)}"${v === t.category ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  document.getElementById('etError').hidden = true;
+  document.getElementById('etSave').disabled = false;
+  document.getElementById('modalEditTodo').classList.add('open');
+  setTimeout(() => document.getElementById('etName').focus(), 50);
+}
+
+function etShowError(msg) {
+  const err = document.getElementById('etError');
+  err.textContent = msg;
+  err.hidden = false;
+}
+
+async function submitEditTodo() {
+  const t = ((currentUser && currentUser.todos) || []).find(x => x.id === etTodoId);
+  if (!t) return;
+  const title = document.getElementById('etName').value.trim();
+  if (!title) { etShowError('待辦名稱不能空白。'); return; }
+  const body = { title, note: document.getElementById('etNote').value };
+  const cat = document.getElementById('etCat').value;
+  if (cat !== t.category) body.category = cat;
+  const save = document.getElementById('etSave');
+  save.disabled = true;
+  try {
+    const res = await fetch(`api/v1/todos/${encodeURIComponent(etTodoId)}/edit`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) { etShowError((data && data.detail) || '沒有存成功，請再試一次。'); save.disabled = false; return; }
+    currentUser = data.user;
+    refreshWorkspaceUI();
+    closeModal('modalEditTodo');
+    showToast('已儲存修改');
+  } catch (e) {
+    etShowError('連不到網站後端，請確認跑網站的視窗還開著。');
+    save.disabled = false;
+  }
+}
+
+// 真正刪除一筆待辦；回傳是否刪除成功
+async function deleteTodoById(id) {
+  const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/delete`, { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.user) return false;
+  currentUser = data.user;
+  if (typeof tdSel !== 'undefined' && tdSel === id) tdSel = null;
+  refreshWorkspaceUI();
+  return true;
+}
+
+async function deleteTodoFromEdit() {
+  const t = ((currentUser && currentUser.todos) || []).find(x => x.id === etTodoId);
+  if (!t || !confirm(`確定要刪除「${t.title}」嗎？刪除後就救不回來了。`)) return;
+  if (await deleteTodoById(etTodoId)) {
+    closeModal('modalEditTodo');
+    showToast('已刪除這件待辦');
+  } else {
+    etShowError('沒有刪除成功，請再試一次。');
   }
 }
 
@@ -2970,17 +3046,12 @@ async function nextActionDone(id) {
   showToast('已標成完成，下一件最該做的事已經換上來了');
 }
 
-// 不需要改後端：用「完成」API 關掉這件，並註明是使用者標成不適用
+// 「這件不適用我」：直接刪掉這筆待辦
 async function nextActionNotApplicable(id) {
   const t = ((currentUser && currentUser.todos) || []).find(x => x.id === id);
-  if (!t || !confirm(`確定「${t.title}」不適用你嗎？之後想恢復，可以到待辦清單取消勾選。`)) return;
-  const res = await fetch(`api/v1/todos/${encodeURIComponent(id)}/complete`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ completed: true, proof_note: '使用者標成不適用' }),
-  });
-  const data = await res.json();
-  if (data.user) { currentUser = data.user; refreshWorkspaceUI(); }
-  showToast('已移出待辦，下一件已經換上來了');
+  if (!t || !confirm(`確定「${t.title}」不適用你嗎？這件會從待辦清單刪除。`)) return;
+  if (await deleteTodoById(id)) showToast('已刪除，下一件已經換上來了');
+  else showToast('沒有刪除成功，請再試一次');
 }
 
 // 電腦版：星圖舞台往下讓位，避免卡片擋住站點

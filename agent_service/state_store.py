@@ -748,6 +748,50 @@ class StateStore:
                 return self._public_user(user)
         raise KeyError("找不到該筆待辦事項")
 
+    # ==================== 編輯與刪除待辦（safari 分支新增）====================
+    TODO_CATEGORIES = ("法規合規", "財稅登記", "成本試算", "品牌行銷")
+
+    def update_todo(
+        self,
+        todo_id: str,
+        title: Optional[str] = None,
+        note: Optional[str] = None,
+        category: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        user = self.get_current_user_record()
+        for item in user["todos"]:
+            if item["id"] == todo_id:
+                if title is not None:
+                    title = title.strip()
+                    if not title:
+                        raise ValueError("待辦名稱不能空白。")
+                    if len(title) > 120:
+                        raise ValueError("待辦名稱太長了，請控制在 120 字以內。")
+                    if title != item.get("title"):
+                        item["title"] = title
+                        item["custom_title"] = True
+                if note is not None:
+                    note = note.strip()
+                    if len(note) > 500:
+                        raise ValueError("說明太長了，請控制在 500 字以內。")
+                    item["note"] = note
+                if category is not None and category != item.get("category"):
+                    if category not in self.TODO_CATEGORIES:
+                        raise ValueError("請選擇一位顧問。")
+                    item["category"] = category
+                self.save()
+                return self._public_user(user)
+        raise KeyError("找不到該筆待辦事項")
+
+    def delete_todo(self, todo_id: str) -> Dict[str, Any]:
+        user = self.get_current_user_record()
+        before = len(user["todos"])
+        user["todos"] = [t for t in user["todos"] if t["id"] != todo_id]
+        if len(user["todos"]) == before:
+            raise KeyError("找不到該筆待辦事項")
+        self.save()
+        return self._public_user(user)
+
     def complete_todo_with_proof(
         self,
         todo_id: str,

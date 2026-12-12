@@ -379,6 +379,7 @@
               <div>
                 <div id="smTitle" class="sm-title">你的創業星圖</div>
                 <div id="smMeta" class="sm-meta"></div>
+                <div id="smNext" class="sm-next" hidden></div>
               </div>
               <div class="sm-head-right">
                 <span id="smProgress" class="sm-pill">整體進度 0%</span>
@@ -685,6 +686,57 @@
       <div style="display:flex;justify-content:flex-end;gap:10px;">
         <button class="btn btn-secondary" onclick="closeModal('modalAddTodo')">取消</button>
         <button class="btn btn-primary" onclick="submitCustomTodo()">加到待辦清單</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 調整待辦日期（safari 分支新增）：軟期限可前可後，法定期限只能提前 -->
+  <div id="modalReschedule" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
+    <div class="modal-panel">
+      <h2 id="rsTitle" style="margin:0 0 6px;font-size:19px;">調整日期</h2>
+      <p id="rsTodo" class="rs-todo"></p>
+      <div id="rsKind" class="rs-kind"></div>
+      <div class="rs-chips" role="group" aria-label="快速調整">
+        <button type="button" class="rs-chip" data-shift="-1" onclick="rsShift(-1)">提前 1 天</button>
+        <button type="button" class="rs-chip" data-shift="1" onclick="rsShift(1)">延後 1 天</button>
+        <button type="button" class="rs-chip" data-shift="3" onclick="rsShift(3)">延後 3 天</button>
+        <button type="button" class="rs-chip" data-shift="7" onclick="rsShift(7)">延後 1 週</button>
+      </div>
+      <div class="field" style="margin:14px 0 6px;">
+        <label for="rsDate">或直接選日期</label>
+        <input id="rsDate" type="date" oninput="rsPreview()" />
+      </div>
+      <p id="rsPreview" class="rs-preview"></p>
+      <p id="rsError" class="rs-error" hidden></p>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+        <button class="btn btn-secondary" onclick="closeModal('modalReschedule')">取消</button>
+        <button id="rsSave" class="btn btn-primary" onclick="submitReschedule()">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 編輯待辦（safari 分支新增）：改名稱、說明、負責顧問，或刪除 -->
+  <div id="modalEditTodo" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="etTitle">
+    <div class="modal-panel">
+      <h2 id="etTitle" style="margin:0 0 14px;font-size:19px;">編輯待辦</h2>
+      <div class="field" style="margin-bottom:12px;">
+        <label for="etName">要做什麼？</label>
+        <input id="etName" maxlength="120" />
+      </div>
+      <div class="field" style="margin-bottom:12px;">
+        <label for="etNote">說明（可不填）</label>
+        <textarea id="etNote" rows="3" maxlength="500" placeholder="例如：為什麼要做、要注意什麼"></textarea>
+      </div>
+      <div class="field" style="margin-bottom:6px;">
+        <label for="etCat">哪位顧問幫你？</label>
+        <select id="etCat"></select>
+      </div>
+      <p id="etError" class="rs-error" hidden></p>
+      <div class="et-foot">
+        <button type="button" class="et-delete" onclick="deleteTodoFromEdit()">刪除這件</button>
+        <span style="flex:1"></span>
+        <button class="btn btn-secondary" onclick="closeModal('modalEditTodo')">取消</button>
+        <button id="etSave" class="btn btn-primary" onclick="submitEditTodo()">儲存</button>
       </div>
     </div>
   </div>

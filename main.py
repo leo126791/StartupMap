@@ -220,6 +220,21 @@ class CompleteTodoRequest(BaseModel):
     proof_image_preview: str = ""
 
 
+class RescheduleTodoRequest(BaseModel):
+    due_date: str
+
+
+class UpdateTodoRequest(BaseModel):
+    title: Optional[str] = None
+    note: Optional[str] = None
+    category: Optional[str] = None
+
+
+class CompetitionRequest(BaseModel):
+    road: str
+    district: str = ""
+
+
 class ReviewTodoProofRequest(BaseModel):
     file_base64: Optional[str] = None
     file_mime: Optional[str] = None
@@ -604,6 +619,57 @@ async def postpone_todo(todo_id: str) -> Dict[str, Any]:
         return {"ok": True, "user": user}
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/v1/todos/{todo_id}/reschedule")
+async def reschedule_todo(todo_id: str, req: RescheduleTodoRequest) -> Dict[str, Any]:
+    """調整待辦日期：軟期限可前可後，法定期限只能提前（safari 分支新增）"""
+    try:
+        user = state_store.reschedule_todo(todo_id, req.due_date)
+        return {"ok": True, "user": user}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/v1/todos/{todo_id}/edit")
+async def edit_todo(todo_id: str, req: UpdateTodoRequest) -> Dict[str, Any]:
+    """修改待辦的名稱、說明或負責顧問（safari 分支新增）"""
+    try:
+        user = state_store.update_todo(todo_id, title=req.title, note=req.note, category=req.category)
+        return {"ok": True, "user": user}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/v1/todos/{todo_id}/delete")
+async def delete_todo(todo_id: str) -> Dict[str, Any]:
+    """刪除一筆待辦（safari 分支新增）"""
+    try:
+        user = state_store.delete_todo(todo_id)
+        return {"ok": True, "user": user}
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/v1/competition")
+async def competition_check(req: CompetitionRequest) -> Dict[str, Any]:
+    """競爭雷達：這條街有幾家同類店、跟同區比起來算多還是少（safari 分支新增）"""
+    from agent_service import competition
+    profile = (state_store.get_current_user_record().get("profile") or {})
+    result = competition.analyze(req.road, req.district, profile)
+    if not result.get("ok") and result.get("reason") == "not_found":
+        # 不是路名（例如「政治大學」）：改查地標附近 500 公尺內的路
+        try:
+            result = await competition.analyze_place(req.road, profile)
+        except Exception as e:  # 地圖服務出任何意外，都不要讓網站壞掉
+            print(f"[競爭雷達] 查地標時發生意外：{type(e).__name__} {e}", flush=True)
+            result = {"ok": False, "reason": "error",
+                      "message": "查地標時出了點問題，請稍後再試，或直接輸入附近的路名。"}
+    return result
 
 
 @app.post("/api/v1/todos/{todo_id}/review")

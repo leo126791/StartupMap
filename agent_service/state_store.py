@@ -708,6 +708,90 @@ class StateStore:
                 return self._public_user(user)
         raise KeyError("找不到該筆待辦事項")
 
+    # ==================== 調整待辦日期（safari 分支新增）====================
+    # 軟期限（自己排的進度）可以往前或往後；硬期限（法規、稅務、有罰則）只能提前，
+    # 第一次調整時記下原本的法定期限，之後怎麼改都不能晚於它。
+    @staticmethod
+    def is_hard_deadline(item: Dict[str, Any]) -> bool:
+        text = f"{item.get('title', '')} {item.get('note', '')}"
+        return item.get("category") in ("法規合規", "財稅登記") or bool(re.search(r"罰|追補|追討|取締|勒令|過了就不能申請", text))
+
+    def reschedule_todo(self, todo_id: str, new_due_date: str) -> Dict[str, Any]:
+        try:
+            new_due = datetime.strptime(new_due_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("日期格式不正確，請用 YYYY-MM-DD。")
+        if new_due < datetime.now().date():
+            raise ValueError("不能選今天以前的日期。")
+        user = self.get_current_user_record()
+        for item in user["todos"]:
+            if item["id"] == todo_id:
+                old_str = item.get("due_date", "")
+                try:
+                    old_due = datetime.strptime(old_str, "%Y-%m-%d").date()
+                except ValueError:
+                    old_due = None
+                if self.is_hard_deadline(item):
+                    original = item.get("original_due_date") or old_str
+                    try:
+                        limit = datetime.strptime(original, "%Y-%m-%d").date()
+                    except ValueError:
+                        limit = None
+                    if limit and new_due > limit:
+                        raise ValueError(f"這件有法定或申請期限，只能提前，不能晚於 {original}。")
+                    if original:
+                        item["original_due_date"] = original
+                item["due_date"] = new_due.strftime("%Y-%m-%d")
+                if old_due and new_due > old_due:
+                    item["postponed_count"] = item.get("postponed_count", 0) + 1
+                self.save()
+                return self._public_user(user)
+        raise KeyError("找不到該筆待辦事項")
+
+    # ==================== 編輯與刪除待辦（safari 分支新增）====================
+    TODO_CATEGORIES = ("法規合規", "財稅登記", "成本試算", "品牌行銷")
+
+    def update_todo(
+        self,
+        todo_id: str,
+        title: Optional[str] = None,
+        note: Optional[str] = None,
+        category: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        user = self.get_current_user_record()
+        for item in user["todos"]:
+            if item["id"] == todo_id:
+                if title is not None:
+                    title = title.strip()
+                    if not title:
+                        raise ValueError("待辦名稱不能空白。")
+                    if len(title) > 120:
+                        raise ValueError("待辦名稱太長了，請控制在 120 字以內。")
+                    if title != item.get("title"):
+                        item["title"] = title
+                        item["custom_title"] = True
+                if note is not None:
+                    note = note.strip()
+                    if len(note) > 500:
+                        raise ValueError("說明太長了，請控制在 500 字以內。")
+                    item["note"] = note
+                if category is not None and category != item.get("category"):
+                    if category not in self.TODO_CATEGORIES:
+                        raise ValueError("請選擇一位顧問。")
+                    item["category"] = category
+                self.save()
+                return self._public_user(user)
+        raise KeyError("找不到該筆待辦事項")
+
+    def delete_todo(self, todo_id: str) -> Dict[str, Any]:
+        user = self.get_current_user_record()
+        before = len(user["todos"])
+        user["todos"] = [t for t in user["todos"] if t["id"] != todo_id]
+        if len(user["todos"]) == before:
+            raise KeyError("找不到該筆待辦事項")
+        self.save()
+        return self._public_user(user)
+
     def complete_todo_with_proof(
         self,
         todo_id: str,

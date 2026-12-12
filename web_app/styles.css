@@ -2171,3 +2171,19 @@ body.stage-open { overflow: hidden; }
 .sm-panel .cost-basis { font-size: 16.5px; line-height: 1.8; }
 .sm-panel .cost-basis summary { font-size: 17px; }
 @media (max-width: 960px) { .sm-panel .dash-tools { zoom: 1.05; } }
+
+/* 從待辦去問顧問：答案下面帶回待辦 */
+.td-back { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px 46px; padding: 12px 14px; border: 1px solid rgba(52, 211, 153, 0.35); background: rgba(16, 185, 129, 0.08); border-radius: 12px; color: #A5B0CC; font-size: 13.5px; }
+.td-back-btn { min-height: 40px; padding: 0 16px; border: 0; border-radius: 10px; background: #10B981; color: #04130D; font-weight: 700; font-size: 14px; cursor: pointer; }
+.td-back-btn:hover { background: #34D399; }
+.td-back-btn:focus-visible { outline: 2px solid #A7F3D0; outline-offset: 2px; }
+@media (max-width: 640px) { .td-back { margin-left: 0; } .td-back-btn { width: 100%; } }
+
+/* 圖片點開放大 */
+img.zoomable { cursor: zoom-in; }
+.lightbox { position: fixed; inset: 0; z-index: 3000; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 48px 16px 24px; background: rgba(4, 7, 20, 0.88); cursor: zoom-out; }
+.lightbox.open { display: flex; }
+.lightbox img { max-width: min(1200px, 100%); max-height: calc(100vh - 120px); object-fit: contain; border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); cursor: default; }
+.lightbox-cap { color: #C7CEE3; font-size: 13px; max-width: 90vw; overflow-wrap: anywhere; }
+.lightbox-x { position: absolute; top: 12px; right: 14px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 26px; line-height: 1; cursor: pointer; }
+.lightbox-x:hover { background: rgba(255, 255, 255, 0.22); }

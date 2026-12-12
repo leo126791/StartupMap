@@ -89,6 +89,7 @@ async def _post(q: str, p: Dict[str, Any], said: str, hist: str) -> str:
     if len(body) < 15:
         body = f"{what}要開賣了！下班、放學、嘴饞的時候，來找我們吃一份。"
     brand = re.sub(r"\s", "", str(p.get("brand_name") or ""))
+    brand = "" if "未定" in brand else brand   # 還沒取店名，就不要放進 hashtag
     tag = " ".join(dict.fromkeys(f"#{t}" for t in [brand, re.sub(r"\W", "", what)[:10], re.sub(r"\W", "", str(p.get('city') or '')) + "美食"] if t))
     given = next((c.strip() for c in re.split(r"[，,。！!\n]", q) if re.search(r"送|折|優惠|免費|半價|買一", c) and not re.search(r"幫我|寫|什麼|怎麼", c)), "")
     offer = (f"\n🎁 {given}" if given not in body else "") if given else "\n🎁 開幕優惠：（填你真的要給的，沒有就刪掉這行）"

@@ -1682,7 +1682,7 @@ function renderChatStream() {
   stream.innerHTML = history.map((msg, idx) => {
     if (msg.role === 'user') {
       const imgHtml = msg.image_preview
-        ? `<div style="margin-bottom:8px;"><img src="${esc(msg.image_preview)}" alt="上傳單據" style="max-height:140px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);" /></div>`
+        ? `<div style="margin-bottom:8px;"><img class="zoomable" src="${esc(msg.image_preview)}" alt="${esc(msg.image_filename || '上傳的照片')}" style="max-height:140px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);" /></div>`
         : (msg.image_filename ? `<div style="font-size:12px;opacity:0.85;margin-bottom:4px;">附件單據：${esc(msg.image_filename)}</div>` : '');
       return `
         <div class="msg-row user">
@@ -1758,7 +1758,7 @@ function renderChatStream() {
         </div>
       </div>
     `;
-  }).join('') + (wait ? `
+  }).join('') + (wait ? '' : tdBackBar()) + (wait ? `
     <div class="msg-row user"><div class="msg-bubble">${esc(wait.q || '（照片）')}</div></div>
     <div class="msg-row assistant">
       ${advAvatar(wait.advisor)}
@@ -1923,7 +1923,7 @@ function renderTodoDetail() {
   if (td.completed) {
     box.innerHTML = `${head}
       <div class="td-finished"><span>✓</span><div><b>這件完成了</b>${td.completed_at ? `<small>${esc(td.completed_at)}</small>` : ''}</div></div>
-      ${td.proof_image_preview ? `<img class="td-proof-img" src="${esc(td.proof_image_preview)}" alt="上傳的證明" />` : ''}
+      ${td.proof_image_preview ? `<img class="td-proof-img zoomable" src="${esc(td.proof_image_preview)}" alt="上傳的證明" />` : ''}
       ${td.proof_filename || td.proof_note ? `<p class="td-proof">${esc([td.proof_filename, td.proof_note].filter(Boolean).join('　'))}</p>` : ''}
       ${more}
       <div class="td-foot"><button type="button" onclick="undoCompleteTodo('${id}')">改回未完成</button></div>`;
@@ -1995,7 +1995,29 @@ function tdAsk(id) {
   switchWorkspacePage('advisor');
   selectAdvisor(g.adv);
   usePromptStarter(g.ask ? g.full : `「${g.full}」這件事我該怎麼做？要準備什麼、去哪裡辦？`);
+  chatCur.fromTodo = id;   // 答案下面會出現「回待辦做下一步」
   handleChatSubmit();
+}
+
+// 顧問回答完，帶使用者回到原本那張待辦，停在第 2 步
+function tdBackBar() {
+  const id = chatCur.fromTodo;
+  const last = chatCur.msgs[chatCur.msgs.length - 1];
+  const td = id && ((currentUser && currentUser.todos) || []).find(t => t.id === id);
+  if (!td || td.completed || !last || last.role === 'user') return '';
+  return `<div class="td-back"><span>這是待辦「${esc(tdGuide(td).t)}」的第 1 步</span>
+    <button type="button" class="td-back-btn" onclick="tdBackFromChat()">這步好了，回待辦做下一步 →</button></div>`;
+}
+
+function tdBackFromChat() {
+  const id = chatCur.fromTodo;
+  chatCur.fromTodo = null;
+  const td = currentUser.todos.find(t => t.id === id);
+  if (!td) return;
+  switchWorkspacePage('todos');
+  tdSel = id;
+  if ((td.step || 0) < 2) tdSetStep(id, 2); else renderTodosPage();
+  document.querySelector('#pageTodos .td-item.on')?.scrollIntoView({ block: 'nearest' });
 }
 
 async function tdPickFile(id, input) {
@@ -2981,3 +3003,35 @@ document.addEventListener('mouseout', e => {
 });
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && smOpenStage && !document.querySelector('.modal-overlay.open, .modal-overlay.active, .modal-overlay.show')) closeStagePanel(); });
+
+// ==================== 圖片點開放大（聊天、待辦證明） ====================
+function openLightbox(src, alt) {
+  let box = document.getElementById('lightbox');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'lightbox';
+    box.className = 'lightbox';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.innerHTML = '<button type="button" class="lightbox-x" aria-label="關閉">×</button><img alt="" /><div class="lightbox-cap"></div>';
+    box.addEventListener('click', e => { if (e.target.tagName !== 'IMG') closeLightbox(); });
+    document.body.appendChild(box);
+  }
+  box.querySelector('img').src = src;
+  box.querySelector('img').alt = alt || '';
+  box.querySelector('.lightbox-cap').textContent = alt || '';
+  box.classList.add('open');
+  box.querySelector('.lightbox-x').focus();
+}
+function closeLightbox() {
+  const box = document.getElementById('lightbox');
+  if (box) box.classList.remove('open');
+}
+document.addEventListener('click', e => {
+  const img = e.target.closest && e.target.closest('img.zoomable');
+  if (img) { e.preventDefault(); openLightbox(img.src, img.alt); }
+});
+document.addEventListener('keydown', e => {
+  const box = document.getElementById('lightbox');
+  if (e.key === 'Escape' && box && box.classList.contains('open')) { e.stopImmediatePropagation(); closeLightbox(); }
+}, true);
